@@ -17,7 +17,7 @@
             <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding HasResults}">
               <TextBlock Classes="muted tabular" Text="{Binding SummaryText}" />
               <Border Classes="badge warn" IsVisible="{Binding HasUnreadable}"
-                      ToolTip.Tip="They need other rights than DiskScope has, or were changed during the scan. They are not part of the numbers.">
+                      ToolTip.Tip="They need other rights than DiskScope has, or were changed during the scan. They are not part of the numbers. The list marks them and the folders they are in.">
                 <TextBlock Text="{Binding UnreadableText}" />
               </Border>
             </StackPanel>

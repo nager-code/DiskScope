@@ -25,13 +25,39 @@ public sealed partial class FolderRowViewModel(FileSystemTree tree, int folder, 
 
     public string Path => tree.GetFolderPath(Folder);
 
-    public string Size => SizeText.Format(Entry.TotalSize);
+    /// <summary>Whether there are numbers to show. A folder that was not read would look empty with them.</summary>
+    public bool IsKnown => Entry.Content == FolderContent.Known || Entry.FileCount + Entry.FolderCount > 0;
 
-    public string Files => Texts.Number(Entry.TotalFiles);
+    /// <summary>The size, or why it is not known.</summary>
+    public string Size => IsKnown ? SizeText.Format(Entry.TotalSize) : Entry.Content switch
+    {
+        FolderContent.NoAccess => "No access",
+        FolderContent.Link => "Link",
+        FolderContent.OtherDrive => "Other drive",
+        _ => "Not readable",
+    };
 
-    public string DirectFiles => Texts.Number(Entry.FileCount);
+    public string? SizeNote => Entry.Content switch
+    {
+        FolderContent.NoAccess => "You do not have the rights to look into this folder. What is in it is missing in all numbers.",
+        FolderContent.Unreadable => "This folder could not be read. It may have been changed during the scan. What is in it is missing in all numbers.",
+        FolderContent.Link => "This is a link to another folder. Its files count where they really are.",
+        FolderContent.OtherDrive => "This folder shows another drive. Scan that drive to see what is on it.",
+        _ => null,
+    };
 
-    public string Folders => Texts.Number(Entry.TotalFolders);
+    /// <summary>Whether this folder or one below it could not be read, so that its numbers may be too low.</summary>
+    public bool IsIncomplete => Entry.TotalUnread > 0;
+
+    public string? IncompleteNote => !IsIncomplete ? null
+        : Entry.Content is FolderContent.NoAccess or FolderContent.Unreadable ? SizeNote
+        : $"{Texts.Folders(Entry.TotalUnread)} below could not be read. There may be more in here than the numbers say.";
+
+    public string Files => Number(Entry.TotalFiles);
+
+    public string DirectFiles => Number(Entry.FileCount);
+
+    public string Folders => Number(Entry.TotalFolders);
 
     public string Modified => Texts.Time(Entry.LastWriteTicks);
 
@@ -48,7 +74,9 @@ public sealed partial class FolderRowViewModel(FileSystemTree tree, int folder, 
         }
     }
 
-    public string ShareText => $"{Share * 100:0.0} %";
+    public string ShareText => IsKnown ? $"{Share * 100:0.0} %" : string.Empty;
+
+    private string Number(long value) => IsKnown ? Texts.Number(value) : "–";
 
     private ref readonly FolderEntry Entry => ref tree.Folders[Folder];
 }

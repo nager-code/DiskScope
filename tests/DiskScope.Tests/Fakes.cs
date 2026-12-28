@@ -11,7 +11,10 @@ namespace DiskScope.Tests;
 internal static class TestTree
 {
     /// <summary>A tree from paths such as "Documents/note.txt" and their sizes.</summary>
-    public static FileSystemTree Create(params (string Path, long Size)[] files)
+    public static FileSystemTree Create(params (string Path, long Size)[] files) => Create([], files);
+
+    /// <param name="unread">Folders of the tree that could not be read, and why.</param>
+    public static FileSystemTree Create((string Path, FolderContent Content)[] unread, params (string Path, long Size)[] files)
     {
         var builder = new FileSystemTreeBuilder("/", 0);
         var buffer = builder.CreateBuffer();
@@ -19,16 +22,22 @@ internal static class TestTree
         foreach (var (path, size) in files)
         {
             var parts = path.Split('/');
+            buffer.AddFile(AddFolder(parts[..^1]), buffer.StoreName(parts[^1]), size, 0);
+        }
+        foreach (var (path, content) in unread) buffer.SetContent(AddFolder(path.Split('/')), content);
+        return builder.Build(CancellationToken.None);
+
+        int AddFolder(string[] parts)
+        {
             var folder = "";
-            foreach (var part in parts[..^1])
+            foreach (var part in parts)
             {
                 var parent = ids[folder];
                 folder += "/" + part;
                 if (ids.TryAdd(folder, ids.Count)) buffer.AddFolder(ids[folder], parent, buffer.StoreName(part), 0);
             }
-            buffer.AddFile(ids[folder], buffer.StoreName(parts[^1]), size, 0);
+            return ids[folder];
         }
-        return builder.Build(CancellationToken.None);
     }
 }
 

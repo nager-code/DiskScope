@@ -28,6 +28,7 @@ public sealed class WindowsVolumeTests(ITestOutputHelper output)
         temp.AddFile("deleted.bin", 10);
         File.Delete(temp.Path("deleted.bin"));
         using (var process = System.Diagnostics.Process.Start("cmd.exe", $"/c mklink /H \"{temp.Path("hard link.bin")}\" \"{temp.Path("changed.bin")}\"")) process.WaitForExit();
+        using (var process = System.Diagnostics.Process.Start("cmd.exe", $"/c mklink /J \"{temp.Path("junction")}\" \"{temp.Path("empty")}\"")) process.WaitForExit();
         Flush(drive);
 
         var service = new ScanService([new MasterFileTableScanner(new WindowsNtfsVolumes())]);

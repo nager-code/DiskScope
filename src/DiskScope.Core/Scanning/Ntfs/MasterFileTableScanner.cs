@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using DiskScope.Core.Model;
+using DiskScope.Core.Platform;
 
 namespace DiskScope.Core.Scanning.Ntfs;
 
@@ -45,6 +46,7 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
         InUse = 1,
         Directory = 2,
         OnlineOnly = 4,
+        Link = 8,
     }
 
     /// <summary>A name in a folder. Its file is looked up later: the size may be in a record that is read after this one.</summary>
@@ -152,6 +154,10 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
                         _sizes[file] = Math.Max(0, attribute.Size);
                         worker.Bytes += _sizes[file];
                         break;
+
+                    case AttributeType.ReparsePoint when attribute.Value is { Length: >= sizeof(uint) } value:
+                        if (Kernel32.IsNameSurrogate(BinaryPrimitives.ReadUInt32LittleEndian(value))) state |= RecordState.Link;
+                        break;
                 }
             }
 
@@ -170,6 +176,7 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
                 if ((state & RecordState.Directory) != 0)
                 {
                     worker.Buffer.AddFolder(link.Record, link.Parent, link.Name, _lastWriteTicks[link.Record]);
+                    if ((state & RecordState.Link) != 0) worker.Buffer.SetContent(link.Record, FolderContent.Link);
                 }
                 else
                 {

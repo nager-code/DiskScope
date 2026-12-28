@@ -104,13 +104,25 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
                 using var reader = new FolderReader(this, folder, buffer);
                 reader.ReadAll();
                 progress.Add(reader.Files, reader.Folders, reader.Bytes);
-                if (reader.Failed) Interlocked.Increment(ref _unreadable);
+                if (reader.Error is { } error) SetUnread(folder, IsAccessDenied(error), buffer);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Deleted in the meantime, or no access
-                Interlocked.Increment(ref _unreadable);
+                SetUnread(folder, ex is UnauthorizedAccessException, buffer);
             }
+        }
+
+        private void SetUnread(PendingFolder folder, bool accessDenied, FileSystemTreeBuilder.Buffer buffer)
+        {
+            Interlocked.Increment(ref _unreadable);
+            buffer.SetContent(folder.Id, accessDenied ? FolderContent.NoAccess : FolderContent.Unreadable);
+        }
+
+        /// <summary>Whether an error of the operating system means that the user lacks the rights.</summary>
+        private static bool IsAccessDenied(int error)
+        {
+            const int windowsAccessDenied = 5, unixNotPermitted = 1, unixAccessDenied = 13;
+            return OperatingSystem.IsWindows() ? error == windowsAccessDenied : error is unixNotPermitted or unixAccessDenied;
         }
 
         private void AddFolder(ref FileSystemEntry entry, PendingFolder parent, FileSystemTreeBuilder.Buffer buffer)
@@ -119,9 +131,9 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
             buffer.AddFolder(id, parent.Id, buffer.StoreName(entry.FileName), entry.LastWriteTimeUtc.UtcTicks);
 
             var path = Path.Join(parent.Path, entry.FileName);
-            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 && boundary.IsLink(path)) return;
-            if (_foreignFolders.Contains(path)) return;
-            Enqueue(new PendingFolder(id, path));
+            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 && boundary.IsLink(path)) buffer.SetContent(id, FolderContent.Link);
+            else if (_foreignFolders.Contains(path)) buffer.SetContent(id, FolderContent.OtherDrive);
+            else Enqueue(new PendingFolder(id, path));
         }
 
         /// <summary>
@@ -143,7 +155,9 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
             public int Files { get; private set; }
             public int Folders { get; private set; }
             public long Bytes { get; private set; }
-            public bool Failed { get; private set; }
+
+            /// <summary>The error of the operating system, if there was one.</summary>
+            public int? Error { get; private set; }
 
             public void ReadAll()
             {
@@ -178,7 +192,7 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
 
             protected override bool ContinueOnError(int error)
             {
-                Failed = true;
+                Error ??= error;
                 return true;
             }
         }

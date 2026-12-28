@@ -38,6 +38,9 @@ internal sealed class NtfsVolumeBuilder(int clusterSize = 4096, int recordSize =
 
     public int AddFolder(int parent, string name) => Add(InUse | Directory, 0, StandardInformation(), FileName(parent, name));
 
+    public int AddLink(int parent, string name, uint reparseTag) =>
+        Add(InUse | Directory, 0, StandardInformation(FileAttributes.ReparsePoint), FileName(parent, name), Resident(0xC0, BitConverter.GetBytes((ulong)reparseTag)));
+
     public int AddFile(int parent, string name, long size, FileAttributes attributes = FileAttributes.Normal) =>
         Add(InUse, 0, StandardInformation(attributes), FileName(parent, name), Data(size));
 

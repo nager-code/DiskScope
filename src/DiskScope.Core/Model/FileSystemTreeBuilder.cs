@@ -27,6 +27,7 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         var (folders, indexOfId) = OrderFolders(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         var files = OrderFiles(folders, indexOfId);
+        SetContents(folders, indexOfId);
         cancellationToken.ThrowIfCancellationRequested();
         AddTotals(folders, files);
         return new FileSystemTree(rootPath, _names, folders, files);
@@ -97,7 +98,7 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         {
             foreach (ref readonly var file in CollectionsMarshal.AsSpan(buffer.Files))
             {
-                var folder = IndexOf(file.Folder);
+                var folder = IndexOf(indexOfId, file.Folder);
                 if (folder < 0) continue;
                 folders[folder].FileCount++;
                 total++;
@@ -117,14 +118,25 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         {
             foreach (ref readonly var file in CollectionsMarshal.AsSpan(buffer.Files))
             {
-                var folder = IndexOf(file.Folder);
+                var folder = IndexOf(indexOfId, file.Folder);
                 if (folder >= 0) files[next[folder]++] = new FileEntry(file.Name, folder, file.Size, file.LastWriteTicks);
             }
         }
         return files;
-
-        int IndexOf(int id) => (uint)id < (uint)indexOfId.Length ? indexOfId[id] : -1;
     }
+
+    private void SetContents(FolderEntry[] folders, int[] indexOfId)
+    {
+        foreach (var (id, content) in _buffers.SelectMany(b => b.Contents))
+        {
+            var folder = IndexOf(indexOfId, id);
+            if (folder < 0) continue;
+            folders[folder].Content = content;
+            folders[folder].TotalUnread = content is FolderContent.NoAccess or FolderContent.Unreadable ? 1 : 0;
+        }
+    }
+
+    private static int IndexOf(int[] indexOfId, int id) => (uint)id < (uint)indexOfId.Length ? indexOfId[id] : -1;
 
     private static void AddTotals(FolderEntry[] folders, FileEntry[] files)
     {
@@ -141,6 +153,7 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
             parent.TotalFiles += folder.TotalFiles;
             parent.TotalFolders += folder.TotalFolders;
             parent.TotalSize += folder.TotalSize;
+            parent.TotalUnread += folder.TotalUnread;
         }
     }
 
@@ -169,6 +182,8 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         /// <summary>Here <see cref="FileEntry.Folder"/> is still the ID the scanner gave.</summary>
         internal List<FileEntry> Files { get; } = [];
 
+        internal List<(int Folder, FolderContent Content)> Contents { get; } = [];
+
         public NameRef StoreName(ReadOnlySpan<char> name) => _names.Write(name);
 
         public void AddFolder(int id, int parentId, NameRef name, long lastWriteTicks)
@@ -179,6 +194,9 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
 
         public void AddFile(int folderId, NameRef name, long size, long lastWriteTicks) =>
             Files.Add(new FileEntry(name, folderId, size, lastWriteTicks));
+
+        /// <summary>Says why a folder was not read. Without this, its contents count as known.</summary>
+        public void SetContent(int folderId, FolderContent content) => Contents.Add((folderId, content));
     }
 
     internal struct FoundFolder

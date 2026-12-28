@@ -31,4 +31,10 @@ public struct FolderEntry
 
     /// <summary>The size of all files in this folder and all folders below it.</summary>
     public long TotalSize { get; internal set; }
+
+    /// <summary>Whether the folder was read, and if not, why.</summary>
+    public FolderContent Content { get; internal set; }
+
+    /// <summary>The number of folders that should have been read but could not be: this one and those below it.</summary>
+    public int TotalUnread { get; internal set; }
 }

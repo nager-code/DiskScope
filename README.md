@@ -44,7 +44,7 @@ There are two ways to scan. DiskScope takes the first one that works:
 |---|---|---|
 | Reads | the Master File Table (MFT) in one go | one folder after the other, on all processor cores |
 | Works for | whole NTFS drives, on Windows **as administrator** | everything else: single folders, other file systems, no administrator rights |
-| Folders without access | included | left out, and counted in the summary |
+| Folders without access | included | shown with *No access* instead of a size, and marked in the folders above them |
 
 Windows only gives administrators access to the file table. Without these rights, DiskScope offers to restart as
 administrator; it also works without.
@@ -69,7 +69,7 @@ the same 16 KB at the start and at the end, and the same checksum (XXH128) of th
 - A file with several names (hard links) counts once for each of them, as in the Windows Explorer. `C:\Windows` therefore
   looks larger than it is. Hard links are no duplicates, as removing one frees nothing.
 - Files that are only in the cloud (OneDrive) count with 0 bytes and are never opened, so nothing is downloaded.
-- Links to other folders are not followed, and a scan stays on its drive.
+- Links to other folders are shown as *Link* and not followed, and a scan stays on its drive.
 - The file table on the drive can be a few seconds behind: Windows writes changes with a delay.
 
 ## Installation
