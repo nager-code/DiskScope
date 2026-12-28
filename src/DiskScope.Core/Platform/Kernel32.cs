@@ -13,15 +13,21 @@ internal static partial class Kernel32
     private const uint OpenExisting = 3;
     private const uint FlagBackupSemantics = 0x0200_0000;
     private const uint FlagOpenReparsePoint = 0x0020_0000;
+    private const uint FlagNoBuffering = 0x2000_0000;
+    private const uint FlagOverlapped = 0x4000_0000;
 
     private const int FileAttributeTagInfoClass = 9;
     private const int FileIdInfoClass = 18;
 
-    /// <summary>Opens a volume such as \\.\C: for reading its raw contents. Needs administrator rights.</summary>
+    /// <summary>
+    /// Opens a volume such as \\.\C: for reading its raw contents, past the file cache. Needs administrator rights.
+    /// Overlapped, as Windows does one read after the other on any other handle, however many threads ask.
+    /// </summary>
     [SupportedOSPlatform("windows")]
     public static SafeFileHandle OpenVolume(string device)
     {
-        var handle = CreateFile(device, GenericRead, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+        var handle = CreateFile(device, GenericRead, ShareAll, IntPtr.Zero, OpenExisting,
+            FlagNoBuffering | FlagOverlapped, IntPtr.Zero);
         if (!handle.IsInvalid) return handle;
         var error = Marshal.GetLastPInvokeError();
         handle.Dispose();

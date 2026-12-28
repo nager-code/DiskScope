@@ -27,7 +27,7 @@ public sealed class WindowsNtfsVolumes : INtfsVolumes
     public IVolumeReader Open(string path)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        return new HandleVolumeReader(Kernel32.OpenVolume($@"\\.\{path[0]}:"));
+        return new DirectVolumeReader(Kernel32.OpenVolume($@"\\.\{path[0]}:"));
     }
 
     private static bool IsDriveRoot(string path) =>
