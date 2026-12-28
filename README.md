@@ -74,7 +74,8 @@ the same 16 KB at the start and at the end, and the same checksum (XXH128) of th
 
 ## Installation
 
-The packages of a [release](../../releases) contain everything, .NET does not have to be installed:
+The packages of a [release](../../releases) contain everything, .NET does not have to be installed. The app is a single
+file of about 23 MB:
 
 - **Windows**: unpack `DiskScope-<version>-win-x64.zip` and start `DiskScope.exe`. The app is not signed, unless a
   certificate is set up (see [Releases](#releases)); SmartScreen then warns at the first start.
@@ -90,6 +91,9 @@ dotnet run --project tests/DiskScope.Core.Tests   # Tests of the scanners and th
 dotnet run --project tests/DiskScope.Tests        # Tests of the view models
 build/publish.sh                                  # Packages for Linux and Windows in publish/
 ```
+
+The packages are trimmed: code that is never used is left out. This cannot see what is only used through reflection. The
+build warns about such code, and in CI a warning is an error.
 
 ### Structure
 

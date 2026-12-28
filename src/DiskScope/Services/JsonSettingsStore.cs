@@ -1,12 +1,11 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace DiskScope.Services;
 
 /// <summary>Keeps the settings as JSON in the user profile.</summary>
-public sealed class JsonSettingsStore : ISettingsStore
+public sealed partial class JsonSettingsStore : ISettingsStore
 {
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-
     private readonly string _file;
 
     public JsonSettingsStore() : this(Path.Combine(
@@ -29,7 +28,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
             var temp = _file + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(Current, Json));
+            File.WriteAllText(temp, JsonSerializer.Serialize(Current, JsonContext.Default.AppSettings));
             File.Move(temp, _file, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -42,7 +41,7 @@ public sealed class JsonSettingsStore : ISettingsStore
     {
         try
         {
-            if (File.Exists(file) && JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(file), Json) is { } settings)
+            if (File.Exists(file) && JsonSerializer.Deserialize(File.ReadAllText(file), JsonContext.Default.AppSettings) is { } settings)
             {
                 settings.Folders = settings.Folders?.Where(f => !string.IsNullOrWhiteSpace(f)).ToList() ?? [];
                 return settings;
@@ -54,4 +53,9 @@ public sealed class JsonSettingsStore : ISettingsStore
         }
         return new AppSettings();
     }
+
+    /// <summary>The code for reading and writing is made at build time. Trimming would remove what reflection needs.</summary>
+    [JsonSourceGenerationOptions(WriteIndented = true)]
+    [JsonSerializable(typeof(AppSettings))]
+    private sealed partial class JsonContext : JsonSerializerContext;
 }

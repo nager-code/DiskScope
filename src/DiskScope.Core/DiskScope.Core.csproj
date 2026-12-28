@@ -3,6 +3,8 @@
     <RootNamespace>DiskScope.Core</RootNamespace>
     <!-- For the generated P/Invoke code (LibraryImport) -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- The packages of the app are trimmed: warns about code that this would break -->
+    <IsTrimmable>true</IsTrimmable>
   </PropertyGroup>
   <ItemGroup>
     <!-- XxHash128 for comparing file contents -->
