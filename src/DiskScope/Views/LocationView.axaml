@@ -20,6 +20,9 @@
                       ToolTip.Tip="They need other rights than DiskScope has, or were changed during the scan. They are not part of the numbers. The list marks them and the folders they are in.">
                 <TextBlock Text="{Binding UnreadableText}" />
               </Border>
+              <Border Classes="badge warn" IsVisible="{Binding HasFallback}" ToolTip.Tip="{Binding FallbackText}">
+                <TextBlock Text="Not from the file table" />
+              </Border>
             </StackPanel>
           </StackPanel>
           <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">

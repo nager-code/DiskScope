@@ -1,11 +1,16 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.IO.Enumeration;
+using System.Text;
 using DiskScope.Core.Model;
+using DiskScope.Core.Platform;
 
 namespace DiskScope.Core.Scanning.Directories;
 
 /// <summary>
 /// Reads folder by folder, many at the same time. Works for every path and needs no special rights.
+/// On Linux it also learns the space a file takes on the drive and which names are hard links to the same file;
+/// Windows only tells that for one file at a time, which would make the scan several times slower.
 /// </summary>
 public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanner
 {
@@ -31,7 +36,7 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
     /// <summary>The state of one scan that its threads share.</summary>
     private sealed class Run(string root, IScanBoundary boundary, ScanProgress progress, CancellationToken cancellationToken)
     {
-        private readonly FileSystemTreeBuilder _builder = new(root, RootId);
+        private readonly FileSystemTreeBuilder _builder = new(root, RootId) { KnowsSizeOnDrive = LibC.HasStatus };
         private readonly IReadOnlySet<string> _foreignFolders = boundary.GetForeignFolders(root);
 
         // Each thread takes the folders it found last first, and steals from the others when it has none left
@@ -44,6 +49,10 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
 
         public ScanOutcome Execute()
         {
+            if (LibC.HasStatus && OperatingSystem.IsLinux() && LibC.TryGetStatus(Encoding.UTF8.GetBytes(root + '\0'), out var status))
+            {
+                _builder.RootSizeOnDrive = status.SizeOnDrive;
+            }
             Enqueue(new PendingFolder(RootId, root));
 
             var threads = new Task[ThreadCount];
@@ -125,13 +134,14 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
             return OperatingSystem.IsWindows() ? error == windowsAccessDenied : error is unixNotPermitted or unixAccessDenied;
         }
 
-        private void AddFolder(ref FileSystemEntry entry, PendingFolder parent, FileSystemTreeBuilder.Buffer buffer)
+        private void AddFolder(ReadOnlySpan<char> name, long lastWriteTicks, long sizeOnDrive, bool isReparsePoint, PendingFolder parent,
+            FileSystemTreeBuilder.Buffer buffer)
         {
             var id = Interlocked.Increment(ref _lastId);
-            buffer.AddFolder(id, parent.Id, buffer.StoreName(entry.FileName), entry.LastWriteTimeUtc.UtcTicks);
+            buffer.AddFolder(id, parent.Id, buffer.StoreName(name), lastWriteTicks, sizeOnDrive);
 
-            var path = Path.Join(parent.Path, entry.FileName);
-            if ((entry.Attributes & FileAttributes.ReparsePoint) != 0 && boundary.IsLink(path)) buffer.SetContent(id, FolderContent.Link);
+            var path = Path.Join(parent.Path, name);
+            if (isReparsePoint && boundary.IsLink(path)) buffer.SetContent(id, FolderContent.Link);
             else if (_foreignFolders.Contains(path)) buffer.SetContent(id, FolderContent.OtherDrive);
             else Enqueue(new PendingFolder(id, path));
         }
@@ -152,6 +162,13 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
                 ReturnSpecialDirectories = false,
             };
 
+            // 255 characters of up to 3 bytes each, and some to spare
+            private const int MaxNameBytes = 1024;
+
+            // The path of the folder as UTF-8 with a separator at its end, and room for a name after it
+            private byte[]? _path;
+            private int _pathLength;
+
             public int Files { get; private set; }
             public int Folders { get; private set; }
             public long Bytes { get; private set; }
@@ -169,15 +186,43 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
 
             protected override bool ShouldIncludeEntry(ref FileSystemEntry entry)
             {
+                if (LibC.HasStatus && OperatingSystem.IsLinux() && TryGetStatus(entry.FileName, out var status)) Add(entry.FileName, status);
+                else Add(ref entry);
+                return false;
+            }
+
+            /// <summary>Adds an entry with what Linux says about it in one call.</summary>
+            private void Add(ReadOnlySpan<char> name, in LinuxFileStatus status)
+            {
+                if (status.Kind == LinuxFileKind.Folder)
+                {
+                    Folders++;
+                    Bytes += status.SizeOnDrive;
+                    run.AddFolder(name, status.LastWriteTicks, status.SizeOnDrive, isReparsePoint: false, folder, buffer);
+                    return;
+                }
+
+                // A link is only a small file, wherever it leads; devices and pipes have no contents on the drive
+                var isFile = status.Kind == LinuxFileKind.File;
+                var sizeOnDrive = isFile ? status.SizeOnDrive : 0;
+                var identity = isFile && status.Links > 1 ? new UInt128(status.Device, status.Inode) : default;
+                Files++;
+                Bytes += sizeOnDrive;
+                buffer.AddFile(folder.Id, buffer.StoreName(name), isFile ? status.Size : 0, sizeOnDrive, status.LastWriteTicks, identity);
+            }
+
+            /// <summary>Adds an entry with what .NET says about it: all that Windows tells without opening the file.</summary>
+            private void Add(ref FileSystemEntry entry)
+            {
                 var attributes = entry.Attributes;
                 var isLink = (attributes & FileAttributes.ReparsePoint) != 0;
 
-                // On Linux a link to a folder is reported as a folder too, but it is only a small file
+                // Outside Windows a link to a folder is reported as a folder too, but it is only a small file
                 if (entry.IsDirectory && (OperatingSystem.IsWindows() || !isLink))
                 {
                     Folders++;
-                    run.AddFolder(ref entry, folder, buffer);
-                    return false;
+                    run.AddFolder(entry.FileName, entry.LastWriteTimeUtc.UtcTicks, sizeOnDrive: 0, isLink, folder, buffer);
+                    return;
                 }
 
                 var takesNoSpace = CloudFiles.IsOnlineOnly(attributes) || (isLink && !OperatingSystem.IsWindows());
@@ -185,7 +230,32 @@ public sealed class DirectoryScanner(IScanBoundary boundary) : IFileSystemScanne
                 Files++;
                 Bytes += size;
                 buffer.AddFile(folder.Id, buffer.StoreName(entry.FileName), size, entry.LastWriteTimeUtc.UtcTicks);
-                return false;
+            }
+
+            [System.Runtime.Versioning.SupportedOSPlatform("linux")]
+            private bool TryGetStatus(ReadOnlySpan<char> name, out LinuxFileStatus status)
+            {
+                if (_path is null)
+                {
+                    var parent = folder.Path.AsSpan();
+                    _path = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(parent.Length) + 1 + MaxNameBytes + 1);
+                    _pathLength = Encoding.UTF8.GetBytes(parent, _path);
+                    if (!Path.EndsInDirectorySeparator(parent)) _path[_pathLength++] = (byte)'/';
+                }
+                if (name.Length > MaxNameBytes / 3)
+                {
+                    status = default;
+                    return false; // Longer than any file system allows
+                }
+                var length = _pathLength + Encoding.UTF8.GetBytes(name, _path.AsSpan(_pathLength));
+                _path[length] = 0;
+                return LibC.TryGetStatus(_path.AsSpan(0, length + 1), out status);
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (Interlocked.Exchange(ref _path, null) is { } path) ArrayPool<byte>.Shared.Return(path);
+                base.Dispose(disposing);
             }
 
             protected override bool TransformEntry(ref FileSystemEntry entry) => false;

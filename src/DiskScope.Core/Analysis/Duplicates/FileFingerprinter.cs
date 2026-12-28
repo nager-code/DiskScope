@@ -13,8 +13,12 @@ public sealed class FileFingerprinter(IFileIdentityReader identities) : IFileFin
 {
     private const int PartLength = 16 * 1024;
     private const int BufferLength = 1024 * 1024;
+    private const int ProbeCount = 8;
 
     public long SampleLength => 2 * PartLength;
+
+    // The probes are 128 KB: little next to a file of this size, which is read as a whole if they are the same
+    public long ProbedFrom => 4 * 1024 * 1024;
 
     public FileSample? ReadSample(string path, long expectedSize)
     {
@@ -35,6 +39,35 @@ public sealed class FileFingerprinter(IFileIdentityReader identities) : IFileFin
                 return null;
             }
             return new FileSample(XxHash128.HashToUInt128(data), identities.Read(file));
+        }
+        catch (Exception ex) when (IsUnreadable(ex))
+        {
+            return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    public UInt128? ReadProbes(string path, long expectedSize)
+    {
+        var buffer = ArrayPool<byte>.Shared.Rent(PartLength);
+        try
+        {
+            using var file = Open(path, expectedSize, FileOptions.RandomAccess);
+            if (file is null) return null;
+
+            var hash = new XxHash128();
+            var part = buffer.AsSpan(0, (int)Math.Min(PartLength, expectedSize));
+            for (var i = 1; i <= ProbeCount; i++)
+            {
+                // At even distances between the start and the end, which the sample has covered already
+                var position = Math.Min(expectedSize / (ProbeCount + 1) * i, expectedSize - part.Length);
+                if (!Fill(file, part, position)) return null;
+                hash.Append(part);
+            }
+            return hash.GetCurrentHashAsUInt128();
         }
         catch (Exception ex) when (IsUnreadable(ex))
         {

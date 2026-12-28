@@ -5,7 +5,10 @@ namespace DiskScope.Core.Analysis;
 
 public sealed class LargestFilesFinder : ILargestFilesFinder
 {
-    public IReadOnlyList<int> Find(FileSystemTree tree, LargestFilesQuery query)
+    // Often enough to stop within a few milliseconds, seldom enough not to slow the search down
+    private const int FilesPerCancellationCheck = 1 << 16;
+
+    public IReadOnlyList<int> Find(FileSystemTree tree, LargestFilesQuery query, CancellationToken cancellationToken = default)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(query.Count);
         if (query.Count == 0) return [];
@@ -19,8 +22,9 @@ public sealed class LargestFilesFinder : ILargestFilesFinder
         var kept = new PriorityQueue<int, (long Size, int Order)>();
         for (var i = 0; i < files.Length; i++)
         {
+            if (i % FilesPerCancellationCheck == 0) cancellationToken.ThrowIfCancellationRequested();
             ref readonly var file = ref files[i];
-            var priority = (file.Size, -i);
+            var priority = (file.SizeOnDrive, -i);
             if (kept.Count == query.Count && kept.TryPeek(out _, out var smallest) && priority.CompareTo(smallest) <= 0) continue;
             if (folders is not null && !folders[file.Folder]) continue;
             if (pattern.Length > 0 && !Matches(tree.GetFileNameSpan(i), pattern, isWildcard)) continue;

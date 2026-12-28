@@ -22,8 +22,11 @@ public sealed class DirectoryScannerTests
         var outcome = new DirectoryScanner(new ScanBoundary()).Scan(temp.Root, progress, Token);
 
         var root = outcome.Tree.Folders[FileSystemTree.Root];
-        Assert.Equal((1000, 46, 40 * 300L), (root.TotalFiles, root.TotalFolders, root.TotalSize));
-        Assert.Equal((1000L, 46L, 40 * 300L), (progress.Files, progress.Folders, progress.Bytes));
+        Assert.Equal((1000, 46, 40 * 300L), (root.TotalFiles, root.TotalFolders, outcome.Tree.ContentSize()));
+        Assert.Equal((1000L, 46L), (progress.Files, progress.Folders));
+        // What takes the space: the contents where the scan knows no better, otherwise whole blocks and the folders
+        if (outcome.Tree.KnowsSizeOnDrive) Assert.InRange(progress.Bytes, 1, root.TotalSize);
+        else Assert.Equal((40 * 300L, 40 * 300L), (progress.Bytes, root.TotalSize));
         Assert.Equal(0, outcome.Unreadable);
         var expected = Directory.GetFiles(temp.Root, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal);
         Assert.Equal(expected, Enumerable.Range(0, 1000).Select(outcome.Tree.GetFilePath).Order(StringComparer.Ordinal));
@@ -52,7 +55,77 @@ public sealed class DirectoryScannerTests
         File.CreateSymbolicLink(temp.Path("link.bin"), temp.Path("real/file.bin"));
 
         var tree = TestTrees.Scan(temp.Root);
-        Assert.Equal((3, 1, 5000L), (tree.Folders[0].TotalFiles, tree.Folders[0].TotalFolders, tree.Folders[0].TotalSize));
+        Assert.Equal((3, 1, 5000L), (tree.Folders[0].TotalFiles, tree.Folders[0].TotalFolders, tree.ContentSize()));
+        Assert.Equal((0L, 0L), (tree.File("link.bin").Size, tree.File("link.bin").SizeOnDrive));
+    }
+
+    // ------------------------------------- What only Linux tells for every file
+
+    [Fact]
+    public void Knows_the_space_on_the_drive()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux tells the space of a file without opening it.");
+        using var temp = new TempFolder();
+        temp.AddFile("folder/full.bin", 5000);
+        using (var holes = File.Create(temp.Path("holes.bin"))) holes.SetLength(50_000_000);
+
+        var tree = TestTrees.Scan(temp.Root);
+        Assert.True(tree.KnowsSizeOnDrive);
+        Assert.Equal(5000, tree.File("folder/full.bin").Size);
+        Assert.InRange(tree.File("folder/full.bin").SizeOnDrive, 5000, 5000 + 64 * 1024); // Whole blocks
+        Assert.Equal(50_000_000, tree.File("holes.bin").Size);
+        Assert.InRange(tree.File("holes.bin").SizeOnDrive, 0, 1024 * 1024);
+        Assert.InRange(tree.Folders[FileSystemTree.Root].TotalSize, 5000, 2 * 1024 * 1024);
+    }
+
+    [Fact]
+    public void A_file_with_several_names_takes_its_space_once()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux(), "Only Linux tells the names of a file without opening it.");
+        using var temp = new TempFolder();
+        temp.AddFile("deep/down/first name.bin", 100_000);
+        temp.AddFile("other.bin", 100_000);
+        Link(temp.Path("deep/down/first name.bin"), temp.Path("second name.bin"));
+        Link(temp.Path("deep/down/first name.bin"), temp.Path("deep/third name.bin"));
+
+        // The same result every time: the space goes to the name closest to the root
+        for (var round = 0; round < 3; round++)
+        {
+            var tree = TestTrees.Scan(temp.Root);
+            var other = tree.File("other.bin").SizeOnDrive;
+            Assert.InRange(other, 100_000, 100_000 + 64 * 1024);
+            Assert.Equal((other, 0L, 0L), (tree.File("second name.bin").SizeOnDrive, tree.File("deep/third name.bin").SizeOnDrive, tree.File("deep/down/first name.bin").SizeOnDrive));
+            Assert.All(new[] { "second name.bin", "deep/third name.bin", "deep/down/first name.bin" }, name => Assert.Equal(100_000, tree.File(name).Size));
+            Assert.Equal(4, tree.Folders[FileSystemTree.Root].TotalFiles);
+            Assert.InRange(tree.Folders[tree.Folder("deep/down")].TotalSize, 0, 64 * 1024); // Only what the folder itself takes
+        }
+
+        static void Link(string file, string link)
+        {
+            using var process = System.Diagnostics.Process.Start("ln", [file, link]);
+            process.WaitForExit();
+            Assert.True(File.Exists(link));
+        }
+    }
+
+    [Fact]
+    public void Agrees_with_du()
+    {
+        Assert.SkipUnless(OperatingSystem.IsLinux() && File.Exists("/usr/bin/du"), "Needs du of Linux.");
+        using var temp = new TempFolder();
+        var random = new Random(1);
+        for (var i = 0; i < 300; i++) temp.AddFile($"folder {i % 7}/sub {i % 3}/file {i}.bin", random.Next(100_000));
+        using (var holes = File.Create(temp.Path("holes.bin"))) holes.SetLength(10_000_000);
+        using (var link = System.Diagnostics.Process.Start("ln", [temp.Path("folder 1/sub 1/file 1.bin"), temp.Path("hard link.bin")])) link.WaitForExit();
+        File.CreateSymbolicLink(temp.Path("link.bin"), temp.Path("holes.bin"));
+
+        var tree = TestTrees.Scan(temp.Root);
+        using var du = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("/usr/bin/du", ["-s", "--block-size=1", temp.Root]) { RedirectStandardOutput = true })!;
+        var output = du.StandardOutput.ReadToEnd();
+        du.WaitForExit();
+
+        // du counts a link with what its own entry takes, which is nothing on most file systems but not on all
+        Assert.InRange(long.Parse(output.Split('\t')[0]) - tree.Folders[FileSystemTree.Root].TotalSize, 0, 4096);
     }
 
     [Fact]

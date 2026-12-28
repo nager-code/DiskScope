@@ -45,7 +45,7 @@
           </StackPanel>
         </Button>
         <Button c:TableRow.Column="Size" Classes="column" HorizontalAlignment="Right" Command="{Binding SortByCommand}" CommandParameter="{x:Static a:FolderSort.Size}"
-                Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.Size}}" Classes.ascending="{Binding !IsDescending}" ToolTip.Tip="Size of all files in the folder and in everything below it">
+                Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.Size}}" Classes.ascending="{Binding !IsDescending}" ToolTip.Tip="{Binding SizeNote}">
           <StackPanel>
             <TextBlock Text="Size" />
             <c:Icon Data="{StaticResource Icon.ChevronDown}" />

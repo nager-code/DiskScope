@@ -7,6 +7,9 @@ internal readonly ref struct FileAttribute(AttributeType type, ReadOnlySpan<byte
 {
     public const int MinLength = 0x18;
     private const int NonResidentHeaderLength = 0x40;
+    private const int CompressedHeaderLength = 0x48;
+    private const ushort Compressed = 0x0001;
+    private const ushort Sparse = 0x8000;
 
     private readonly ReadOnlySpan<byte> _data = data;
 
@@ -40,6 +43,23 @@ internal readonly ref struct FileAttribute(AttributeType type, ReadOnlySpan<byte
     public long Size => IsNonResident
         ? HasNonResidentHeader ? BinaryPrimitives.ReadInt64LittleEndian(_data[0x30..]) : 0
         : BinaryPrimitives.ReadUInt32LittleEndian(_data[0x10..]);
+
+    /// <summary>
+    /// The space the value takes on the volume, in bytes: whole clusters, without the ones that a compressed file
+    /// saves and without holes. 0 for a resident attribute, which lies in the record itself.
+    /// </summary>
+    public long AllocatedSize
+    {
+        get
+        {
+            if (!HasNonResidentHeader) return 0;
+            // Compressed and sparse attributes have a longer header, which also says what they really take
+            var flags = BinaryPrimitives.ReadUInt16LittleEndian(_data[0x0C..]);
+            return (flags & (Compressed | Sparse)) != 0 && _data.Length >= CompressedHeaderLength
+                ? BinaryPrimitives.ReadInt64LittleEndian(_data[0x40..])
+                : BinaryPrimitives.ReadInt64LittleEndian(_data[0x28..]);
+        }
+    }
 
     /// <summary>Adds the clusters of this part of a non-resident attribute.</summary>
     public void ReadRuns(List<DataRun> runs)

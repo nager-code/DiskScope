@@ -51,7 +51,20 @@ internal static class TestTrees
         return tree.Files[Enumerable.Range(entry.FirstFile, entry.FileCount).Single(f => tree.GetFileName(f) == relativePath[(slash + 1)..])];
     }
 
-    /// <summary>Everything about the folders and files below a folder, one line each, to compare two scans.</summary>
+    /// <summary>The size of the contents of all files in a folder and below it, whatever they take on the drive.</summary>
+    public static long ContentSize(this FileSystemTree tree, int folder = FileSystemTree.Root)
+    {
+        var entry = tree.Folders[folder];
+        long size = 0;
+        for (var i = entry.FirstFile; i < entry.FirstFile + entry.FileCount; i++) size += tree.Files[i].Size;
+        for (var i = entry.FirstFolder; i < entry.FirstFolder + entry.FolderCount; i++) size += tree.ContentSize(i);
+        return size;
+    }
+
+    /// <summary>
+    /// Everything that every way to scan knows about the folders and files below a folder, one line each, to compare
+    /// two scans. The space on the drive is not part of it: only some scans know it.
+    /// </summary>
     public static List<string> Describe(this FileSystemTree tree, int root = FileSystemTree.Root)
     {
         var lines = new List<string>();
@@ -63,7 +76,7 @@ internal static class TestTrees
         void Add(int index)
         {
             var folder = tree.Folders[index];
-            lines.Add($"{tree.GetFolderPath(index)[prefix..]}: {folder.TotalFiles} files, {folder.TotalFolders} folders, {folder.TotalSize} bytes, {folder.Content}");
+            lines.Add($"{tree.GetFolderPath(index)[prefix..]}: {folder.TotalFiles} files, {folder.TotalFolders} folders, {tree.ContentSize(index)} bytes, {folder.Content}");
             for (var i = folder.FirstFile; i < folder.FirstFile + folder.FileCount; i++)
             {
                 lines.Add($"{tree.GetFilePath(i)[prefix..]} {tree.Files[i].Size} {tree.Files[i].LastWriteTicks}");

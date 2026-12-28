@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using DiskScope.Core.Model;
 using DiskScope.Core.Platform;
 
@@ -35,7 +36,7 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NtfsFormatException)
         {
-            throw new ScanFailedException($"The file table of {path} cannot be read.", ex);
+            throw new ScanFailedException($"The file table of {path} cannot be read: {ex.Message}", ex);
         }
     }
 
@@ -46,28 +47,48 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
         InUse = 1,
         Directory = 2,
         OnlineOnly = 4,
-        Link = 8,
+        SeveralNames = 8,
+    }
+
+    [Flags]
+    private enum ReparseKind : byte
+    {
+        None = 0,
+        Link = 1,
+        Cloud = 2,
     }
 
     /// <summary>A name in a folder. Its file is looked up later: the size may be in a record that is read after this one.</summary>
     private readonly record struct Link(int Record, int Parent, NameRef Name);
 
+    /// <summary>The names found in one chunk of the table: a part of the list of the worker that read it.</summary>
+    private readonly record struct Segment(Worker? Worker, int Start, int Count);
+
     private sealed class Run(MasterFileTable table, string root, ScanProgress progress, CancellationToken cancellationToken)
     {
-        private readonly FileSystemTreeBuilder _builder = new(root, RootRecord);
+        private readonly FileSystemTreeBuilder _builder = new(root, RootRecord) { KnowsSizeOnDrive = true };
 
         // By record number. Each value is written by one thread only: the one that reads the record which holds it.
+        // The exceptions are the space, which several records of a file add to, and the mark for names in further
+        // records, which all of them set to the same value.
         private readonly RecordState[] _states = new RecordState[table.RecordCount];
+        private readonly ReparseKind[] _reparse = new ReparseKind[table.RecordCount];
+        // Files so small that their contents lie in the record: they take no further space, and still are all there
+        private readonly bool[] _contentsInRecord = new bool[table.RecordCount];
+        private readonly bool[] _namesElsewhere = new bool[table.RecordCount];
         private readonly long[] _sizes = new long[table.RecordCount];
+        private readonly long[] _allocated = new long[table.RecordCount];
         private readonly long[] _lastWriteTicks = new long[table.RecordCount];
 
         private readonly int _recordsPerChunk = ChunkLength / table.RecordSize;
+        private Segment[] _segments = [];
         private long _nextChunk;
         private long _recordsRead;
         private int _unreadable;
 
         public ScanOutcome Execute()
         {
+            _segments = new Segment[(table.RecordCount + _recordsPerChunk - 1) / _recordsPerChunk];
             var workers = new Worker[Math.Clamp(Environment.ProcessorCount, 1, 16)];
             var options = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = workers.Length };
             for (var i = 0; i < workers.Length; i++) workers[i] = new Worker(_builder.CreateBuffer());
@@ -80,33 +101,40 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
                 throw new IOException(cause.Message, ex);
             }
 
-            Parallel.ForEach(workers, options, AddLinks);
+            // Each buffer gets the names of a row of chunks. Which thread read which chunk differs from scan to scan,
+            // but this way the tree comes out in the order of the table every time.
+            Parallel.For(0, workers.Length, options, i =>
+            {
+                var chunks = _segments.AsSpan((int)((long)_segments.Length * i / workers.Length)..(int)((long)_segments.Length * (i + 1) / workers.Length));
+                foreach (var segment in chunks) AddLinks(segment, workers[i].Buffer);
+            });
             return new ScanOutcome(_builder.Build(cancellationToken), _unreadable);
         }
 
         private void ReadChunks(Worker worker)
         {
             var data = GC.AllocateUninitializedArray<byte>(_recordsPerChunk * table.RecordSize);
-            var chunks = (table.RecordCount + _recordsPerChunk - 1) / _recordsPerChunk;
-            while (Interlocked.Increment(ref _nextChunk) - 1 is var chunk && chunk < chunks)
+            while (Interlocked.Increment(ref _nextChunk) - 1 is var chunk && chunk < _segments.Length)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                ReadChunk(chunk, data, worker);
+                ReadChunk((int)chunk, data, worker);
             }
         }
 
-        private void ReadChunk(long chunk, byte[] buffer, Worker worker)
+        private void ReadChunk(int chunk, byte[] buffer, Worker worker)
         {
-            var first = chunk * _recordsPerChunk;
+            var first = (long)chunk * _recordsPerChunk;
             var count = (int)Math.Min(_recordsPerChunk, table.RecordCount - first);
             var data = buffer.AsSpan(0, count * table.RecordSize);
             table.ReadRecords(first, data);
 
             worker.ResetCounts();
+            var firstLink = worker.Links.Count;
             for (var i = 0; i < count; i++)
             {
                 ReadRecord((int)(first + i), data.Slice(i * table.RecordSize, table.RecordSize), worker);
             }
+            _segments[chunk] = new Segment(worker, firstLink, worker.Links.Count - firstLink);
             progress.Add(worker.Files, worker.Folders, worker.Bytes);
             progress.SetFraction((double)Interlocked.Add(ref _recordsRead, count) / table.RecordCount);
         }
@@ -131,6 +159,7 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
             var state = RecordState.InUse;
             if (record.IsDirectory) state |= RecordState.Directory;
 
+            var names = 0;
             foreach (var attribute in record)
             {
                 switch (attribute.Type)
@@ -147,42 +176,72 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
                         if (name.ParentRecord < table.RecordCount)
                         {
                             worker.Links.Add(new Link(file, (int)name.ParentRecord, worker.Buffer.StoreName(name.Name)));
+                            names++;
                         }
                         break;
 
-                    case AttributeType.Data when !attribute.IsNamed && (!attribute.IsNonResident || attribute.FirstCluster == 0):
-                        _sizes[file] = Math.Max(0, attribute.Size);
-                        worker.Bytes += _sizes[file];
+                    // Of contents in several parts, only the part with cluster 0 knows the sizes
+                    case AttributeType.Data when !attribute.IsNonResident || attribute.FirstCluster == 0:
+                        if (!attribute.IsNamed)
+                        {
+                            _sizes[file] = Math.Max(0, attribute.Size);
+                            if (!attribute.IsNonResident && attribute.Size > 0) _contentsInRecord[file] = true;
+                        }
+                        // Named streams take space too, such as the one that holds a file compressed by Windows itself
+                        if (attribute.AllocatedSize is > 0 and var allocated)
+                        {
+                            Interlocked.Add(ref _allocated[file], allocated);
+                            worker.Bytes += allocated;
+                        }
+                        break;
+
+                    // The list of the entries of a folder, when it is too long for the record
+                    case AttributeType.IndexAllocation when attribute.FirstCluster == 0 && attribute.AllocatedSize is > 0 and var index:
+                        Interlocked.Add(ref _allocated[file], index);
+                        worker.Bytes += index;
                         break;
 
                     case AttributeType.ReparsePoint when attribute.Value is { Length: >= sizeof(uint) } value:
-                        if (Kernel32.IsNameSurrogate(BinaryPrimitives.ReadUInt32LittleEndian(value))) state |= RecordState.Link;
+                        var tag = BinaryPrimitives.ReadUInt32LittleEndian(value);
+                        _reparse[file] = (Kernel32.IsNameSurrogate(tag) ? ReparseKind.Link : ReparseKind.None)
+                                         | (Kernel32.IsCloudTag(tag) ? ReparseKind.Cloud : ReparseKind.None);
                         break;
                 }
             }
 
-            if (record.IsExtension) return;
+            if (record.IsExtension)
+            {
+                if (names > 0) _namesElsewhere[file] = true;
+                return;
+            }
+            if (names > 1) state |= RecordState.SeveralNames;
             _states[number] = state;
             if (record.IsDirectory) worker.Folders++;
             else worker.Files++;
         }
 
-        private void AddLinks(Worker worker)
+        private void AddLinks(Segment segment, FileSystemTreeBuilder.Buffer buffer)
         {
-            foreach (var link in worker.Links)
+            if (segment.Worker is null) return;
+            foreach (var link in CollectionsMarshal.AsSpan(segment.Worker.Links).Slice(segment.Start, segment.Count))
             {
                 var state = _states[link.Record];
                 if ((state & RecordState.InUse) == 0) continue;
                 if ((state & RecordState.Directory) != 0)
                 {
-                    worker.Buffer.AddFolder(link.Record, link.Parent, link.Name, _lastWriteTicks[link.Record]);
-                    if ((state & RecordState.Link) != 0) worker.Buffer.SetContent(link.Record, FolderContent.Link);
+                    buffer.AddFolder(link.Record, link.Parent, link.Name, _lastWriteTicks[link.Record], _allocated[link.Record]);
+                    if ((_reparse[link.Record] & ReparseKind.Link) != 0) buffer.SetContent(link.Record, FolderContent.Link);
+                    continue;
                 }
-                else
-                {
-                    var size = (state & RecordState.OnlineOnly) != 0 ? 0 : _sizes[link.Record];
-                    worker.Buffer.AddFile(link.Parent, link.Name, size, _lastWriteTicks[link.Record]);
-                }
+
+                var allocated = _allocated[link.Record];
+                // Usually the attributes say so. A file of a cloud provider that takes no space at all is only in
+                // the cloud as well, whatever its attributes say.
+                var isOnlineOnly = (state & RecordState.OnlineOnly) != 0
+                                   || ((_reparse[link.Record] & ReparseKind.Cloud) != 0 && allocated == 0 && !_contentsInRecord[link.Record]);
+                var hasSeveralNames = (state & RecordState.SeveralNames) != 0 || _namesElsewhere[link.Record];
+                buffer.AddFile(link.Parent, link.Name, isOnlineOnly ? 0 : _sizes[link.Record], allocated, _lastWriteTicks[link.Record],
+                    hasSeveralNames ? (UInt128)(uint)link.Record : default);
             }
         }
 

@@ -40,6 +40,27 @@ public sealed class WindowsVolumeTests(ITestOutputHelper output)
         Directory.Delete(temp.Path("junction")); // Deleting the folder around it would fail
         Assert.Contains(expected, line => line.StartsWith(@"\junction:") && line.EndsWith("Link"));
         Assert.Equal(expected, result.Tree.Describe(folder));
+
+        // The file table also knows the space on the drive: whole clusters, and once for a file with two names
+        Assert.True(result.Tree.KnowsSizeOnDrive);
+        var names = new[] { "changed.bin", "hard link.bin" }.Select(name => result.Tree.File($"{Path.GetFileName(temp.Root)}/{name}")).ToArray();
+        Assert.All(names, name => Assert.Equal(100_000, name.Size));
+        var space = names.Select(name => name.SizeOnDrive).Order().ToArray();
+        Assert.Equal(0, space[0]);
+        Assert.InRange(space[1], 100_000, 100_000 + 64 * 1024);
+        var total = new DriveInfo(drive);
+        output.WriteLine($"{result.Tree.Folders[0].TotalSize:N0} bytes found, {total.TotalSize - total.TotalFreeSpace:N0} bytes used says Windows");
+        Assert.InRange(result.Tree.Folders[0].TotalSize, (total.TotalSize - total.TotalFreeSpace) / 2, total.TotalSize);
+    }
+
+    [Fact]
+    public void Tells_the_kind_of_a_drive_without_special_rights()
+    {
+        // What the answer is depends on the computer; that there is one, and for nonsense too, does not
+        var traits = new SystemDriveTraits();
+        output.WriteLine($"{Path.GetTempPath()} is on a drive with a moving head: {traits.HasSeekPenalty(Path.GetTempPath())}");
+        Assert.False(traits.HasSeekPenalty(OperatingSystem.IsWindows() ? @"\\server\share\folder" : "/no such folder"));
+        Assert.False(traits.HasSeekPenalty(OperatingSystem.IsWindows() ? @"\\?\Volume{nonsense}\" : "/proc"));
     }
 
     /// <summary>Windows keeps changes in memory for a few seconds before it writes them to the drive.</summary>

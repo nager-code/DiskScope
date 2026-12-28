@@ -5,6 +5,9 @@ public enum DuplicateStage
     /// <summary>Reading the start and the end of the files that have the same size as another one.</summary>
     Sampling,
 
+    /// <summary>Reading parts in the middle of the large files that are still alike.</summary>
+    Probing,
+
     /// <summary>Reading the files that are still alike to the end.</summary>
     Comparing,
 }
@@ -18,7 +21,7 @@ public sealed class DuplicateProgress
 
     public DuplicateStage Stage => (DuplicateStage)Volatile.Read(ref _stage);
 
-    /// <summary>Files while sampling, bytes while comparing.</summary>
+    /// <summary>Files while sampling and probing, bytes while comparing.</summary>
     public long Done => Interlocked.Read(ref _done);
 
     public long Total => Interlocked.Read(ref _total);
