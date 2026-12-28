@@ -19,6 +19,8 @@ public sealed class ScanService(IReadOnlyList<IFileSystemScanner> scanners) : IS
             {
                 progress.Reset();
                 var outcome = scanner.Scan(path, progress, cancellationToken);
+                // The scan leaves large arrays behind. Without this, the app keeps their memory for as long as it runs.
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
                 return new ScanResult(outcome.Tree, scanner.Method, outcome.Unreadable, watch.Elapsed);
             }
             catch (ScanFailedException ex)

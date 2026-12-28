@@ -5,24 +5,25 @@
              x:Class="DiskScope.Views.LargestFilesView"
              x:DataType="vm:LargestFilesViewModel">
 
-  <DockPanel>
+  <DockPanel Container.Name="table" Container.Sizing="Width">
     <Grid DockPanel.Dock="Top" ColumnDefinitions="280,*,Auto" Margin="16,12">
       <TextBox Text="{Binding NamePattern}" PlaceholderText="Filter by name, such as *.mp4" AutomationProperties.Name="Filter by name" />
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="16,0" IsVisible="{Binding HasFolder}">
+      <DockPanel Grid.Column="1" HorizontalAlignment="Left" HorizontalSpacing="10" Margin="16,0" IsVisible="{Binding HasFolder}">
         <c:Icon Data="{StaticResource Icon.Folder}" Foreground="{DynamicResource Muted}" />
-        <TextBlock Text="{Binding FolderText}" MaxWidth="360" TextTrimming="PathSegmentEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding FolderText}" />
-        <Button Classes="link" Command="{Binding ShowAllFoldersCommand}" VerticalAlignment="Center">
+        <Button DockPanel.Dock="Right" Classes="link" Command="{Binding ShowAllFoldersCommand}" VerticalAlignment="Center">
           <TextBlock Text="Show all folders" />
         </Button>
-      </StackPanel>
-      <TextBlock Grid.Column="2" Classes="muted small" VerticalAlignment="Center" Text="The 1,000 largest" />
+        <TextBlock Text="{Binding FolderText}" MaxWidth="360" TextTrimming="PathSegmentEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding FolderText}" />
+      </DockPanel>
+      <TextBlock Grid.Column="2" Classes="muted small medium" VerticalAlignment="Center" Text="The 1,000 largest" />
     </Grid>
 
     <Border DockPanel.Dock="Top" Classes="columns" BorderThickness="0,1">
-      <Grid ColumnDefinitions="2*,2*,88,110,136,32">
+      <Grid ColumnDefinitions="*,*,88,Auto,136,32">
         <TextBlock Classes="heading" Text="File" />
         <TextBlock Grid.Column="1" Classes="heading" Margin="16,0,0,0" Text="Folder" />
         <TextBlock Grid.Column="2" Classes="heading" HorizontalAlignment="Right" Text="Size" />
+        <Border Grid.Column="3" Width="110" Classes="medium" />
         <TextBlock Grid.Column="4" Classes="heading" HorizontalAlignment="Right" Text="Modified" />
       </Grid>
     </Border>
@@ -38,14 +39,14 @@
         </ListBox.ContextMenu>
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:FileRowViewModel">
-            <Grid ColumnDefinitions="2*,2*,88,110,136,32" Background="Transparent">
+            <Grid ColumnDefinitions="*,*,88,Auto,136,32" Background="Transparent">
               <Grid ColumnDefinitions="Auto,*">
                 <c:Icon Data="{StaticResource Icon.File}" Foreground="{DynamicResource Muted}" Margin="0,0,8,0" />
                 <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
               </Grid>
               <TextBlock Grid.Column="1" Classes="cell muted" Margin="16,0,0,0" TextTrimming="PathSegmentEllipsis" Text="{Binding Folder}" ToolTip.Tip="{Binding Folder}" />
               <TextBlock Grid.Column="2" Classes="cell right strong" Text="{Binding Size}" />
-              <c:ShareBar Grid.Column="3" Margin="16,0,0,0" Value="{Binding Share}" />
+              <c:ShareBar Grid.Column="3" Width="94" Margin="16,0,0,0" Classes="medium" Value="{Binding Share}" />
               <TextBlock Grid.Column="4" Classes="cell right muted" Text="{Binding Modified}" />
               <Button Grid.Column="5" Classes="icon row" HorizontalAlignment="Right" ToolTip.Tip="Show in file manager" AutomationProperties.Name="Show in file manager"
                       Command="{Binding $parent[ListBox].((vm:LargestFilesViewModel)DataContext).ShowInFileManagerCommand}" CommandParameter="{Binding}">

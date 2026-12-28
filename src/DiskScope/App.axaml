@@ -491,6 +491,18 @@
       <Setter Property="TextAlignment" Value="Right" />
     </Style>
 
+    <!-- Tables in a narrow window leave out the columns that matter least, so that the names keep their room -->
+    <ContainerQuery Name="table" Query="max-width:930">
+      <Style Selector=":is(Control).wide">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
+    <ContainerQuery Name="table" Query="max-width:800">
+      <Style Selector=":is(Control).medium">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+    </ContainerQuery>
+
     <!-- The heading of a column; those that sort are buttons -->
     <Style Selector="Border.columns">
       <Setter Property="Height" Value="34" />

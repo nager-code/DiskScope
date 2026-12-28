@@ -58,7 +58,7 @@ with 4 cores:
 | Linux, everything in the file cache | 200,000 | 0.06 s | |
 | Linux, everything in the file cache | 1,000,000 | | 0.8 to 0.9 s (`du`: 1.7 s) |
 
-A million files need about 70 MB of memory.
+A million files take about 70 MB of memory in addition to what the app itself needs.
 
 **Duplicates** are found in three steps, each only for the files that are left over from the one before: the same size,
 the same 16 KB at the start and at the end, and the same checksum (XXH128) of the whole content.

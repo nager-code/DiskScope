@@ -38,11 +38,11 @@
     <DockPanel IsVisible="{Binding IsResultVisible}">
       <Border DockPanel.Dock="Top" Padding="16,12" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
         <Grid ColumnDefinitions="*,Auto">
-          <StackPanel VerticalAlignment="Center" Spacing="2">
-            <StackPanel Orientation="Horizontal" Spacing="6" IsVisible="{Binding HasDuplicates}">
-              <TextBlock Classes="strong tabular" Text="{Binding WastedText}" />
-              <TextBlock Classes="tabular" Text="{Binding SummaryText}" />
-            </StackPanel>
+          <StackPanel VerticalAlignment="Center" Spacing="2" Margin="0,0,16,0">
+            <TextBlock Classes="tabular" TextWrapping="Wrap" IsVisible="{Binding HasDuplicates}">
+              <Run FontWeight="SemiBold" Text="{Binding WastedText, Mode=OneWay}" />
+              <Run Text="{Binding SummaryText, Mode=OneWay}" />
+            </TextBlock>
             <TextBlock Classes="strong" Text="No duplicates found" IsVisible="{Binding IsEmpty}" />
             <TextBlock Classes="muted small" Text="{Binding UnreadableText}" IsVisible="{Binding HasUnreadable}" />
           </StackPanel>

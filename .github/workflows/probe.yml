@@ -32,7 +32,15 @@ jobs:
           mkdir shots | Out-Null
           $app = Start-Process $exe -ArgumentList 'C:\' -PassThru
           Start-Sleep 6; Shot scanning
-          Start-Sleep 35; Shot done
+          Start-Sleep 24; Shot done
+          Add-Type -Namespace Native -Name Mouse -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'
+          function Click($x, $y) {
+            [Native.Mouse]::SetCursorPos($x, $y) | Out-Null; Start-Sleep -Milliseconds 300
+            [Native.Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Native.Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+          }
+          Click 470 164; Start-Sleep 2; Shot largest
+          Click 568 164; Start-Sleep 2; Shot duplicates
+          [System.Windows.Forms.SendKeys]::SendWait('{TAB}'); Start-Sleep 1
           $app.Refresh()
           Write-Host "PROBE running: $(-not $app.HasExited), title '$($app.MainWindowTitle)', memory $([int]($app.WorkingSet64 / 1MB)) MB, cpu $($app.CPU) s"
           $app.CloseMainWindow() | Out-Null; $app.WaitForExit(5000) | Out-Null
