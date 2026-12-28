@@ -1,0 +1,113 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DiskScope.ViewModels"
+             xmlns:v="using:DiskScope.Views"
+             xmlns:c="using:DiskScope.Controls"
+             x:Class="DiskScope.Views.LocationView"
+             x:DataType="vm:LocationViewModel">
+
+  <DockPanel>
+    <!-- ================================================================ Title -->
+    <Border DockPanel.Dock="Top" Classes="card" Padding="0" Margin="0,0,0,16">
+      <StackPanel>
+        <Grid ColumnDefinitions="*,Auto" Margin="16,14">
+          <StackPanel Spacing="2" VerticalAlignment="Center">
+            <TextBlock FontSize="18" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" />
+            <TextBlock Classes="muted" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" IsVisible="{Binding !HasResults}" />
+            <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding HasResults}">
+              <TextBlock Classes="muted tabular" Text="{Binding SummaryText}" />
+              <Border Classes="badge warn" IsVisible="{Binding HasUnreadable}"
+                      ToolTip.Tip="They need other rights than DiskScope has, or were changed during the scan. They are not part of the numbers.">
+                <TextBlock Text="{Binding UnreadableText}" />
+              </Border>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="outline" Command="{Binding ScanCommand}" IsVisible="{Binding HasResults}">
+              <StackPanel>
+                <c:Icon Data="{StaticResource Icon.Refresh}" />
+                <TextBlock Text="Scan again" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+        <Border Classes="divider" IsVisible="{Binding HasResults}" />
+        <!-- The tabs of the results -->
+        <StackPanel Orientation="Horizontal" Spacing="4" Margin="10,0" IsVisible="{Binding HasResults}" x:Name="Tabs">
+          <RadioButton Classes="tab" GroupName="results" IsChecked="{Binding Results.IsFolders, FallbackValue=False}" Content="Files per folder" />
+          <RadioButton Classes="tab" GroupName="results" IsChecked="{Binding Results.IsLargestFiles, FallbackValue=False}" Content="Largest files" />
+          <RadioButton Classes="tab" GroupName="results" IsChecked="{Binding Results.IsDuplicates, FallbackValue=False}" Content="Duplicates" />
+        </StackPanel>
+      </StackPanel>
+    </Border>
+
+    <!-- ================================================================ Notes -->
+    <Border DockPanel.Dock="Top" Classes="card" Padding="16,10" Margin="0,0,0,16" IsVisible="{Binding HasError}">
+      <Grid ColumnDefinitions="Auto,*">
+        <c:Icon Data="{StaticResource Icon.Alert}" Foreground="{DynamicResource BadInk}" Margin="0,0,10,0" />
+        <TextBlock Grid.Column="1" Text="{Binding ErrorText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+      </Grid>
+    </Border>
+    <Border DockPanel.Dock="Top" Classes="card" Padding="16,10" Margin="0,0,0,16" IsVisible="{Binding CanSpeedUp}">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <c:Icon Data="{StaticResource Icon.Bolt}" Foreground="{DynamicResource AccentText}" Margin="0,0,10,0" />
+        <TextBlock Grid.Column="1" TextWrapping="Wrap" VerticalAlignment="Center"
+                   Text="As administrator, DiskScope reads the file table of this drive in one go. That is much faster and includes folders you have no access to." />
+        <Button Grid.Column="2" Classes="outline" Margin="16,0,0,0" Command="{Binding RestartAsAdministratorCommand}">
+          <StackPanel>
+            <c:Icon Data="{StaticResource Icon.Shield}" />
+            <TextBlock Text="Restart as administrator" />
+          </StackPanel>
+        </Button>
+      </Grid>
+    </Border>
+
+    <Panel>
+      <!-- =========================================================== Not scanned -->
+      <Border Classes="card" IsVisible="{Binding IsIdle}" HorizontalAlignment="Center" VerticalAlignment="Center" Width="460" Padding="32">
+        <StackPanel Spacing="10">
+          <Border Classes="round" Width="56" Height="56" CornerRadius="28" HorizontalAlignment="Center">
+            <c:Icon Data="{StaticResource Icon.Search}" Size="26" HorizontalAlignment="Center" />
+          </Border>
+          <TextBlock Classes="h2" FontSize="17" TextAlignment="Center" Text="Not scanned yet" />
+          <TextBlock Classes="muted" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20"
+                     Text="The scan shows how many files are in which folder, which files are the largest, and which exist more than once." />
+          <Button Classes="primary" HorizontalAlignment="Center" Margin="0,8,0,0" Command="{Binding ScanCommand}">
+            <StackPanel>
+              <c:Icon Data="{StaticResource Icon.Search}" StrokeThickness="2.2" />
+              <TextBlock Text="Scan now" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Border>
+
+      <!-- ============================================================== Scanning -->
+      <Border Classes="card" IsVisible="{Binding IsScanning}" HorizontalAlignment="Center" VerticalAlignment="Center" Width="460" Padding="32">
+        <StackPanel Spacing="10">
+          <TextBlock Classes="big" TextAlignment="Center" Text="{Binding ProgressFiles}" />
+          <TextBlock Classes="muted tabular" TextAlignment="Center" Text="{Binding ProgressDetail}" />
+          <ProgressBar Margin="0,8" Minimum="0" Maximum="100" Value="{Binding Progress}" IsIndeterminate="{Binding IsProgressUnknown}" />
+          <Button Classes="outline" HorizontalAlignment="Center" Content="Cancel" Command="{Binding ScanCancelCommand}" />
+        </StackPanel>
+      </Border>
+
+      <!-- =============================================================== Results -->
+      <Border Classes="card" Padding="0" ClipToBounds="True" IsVisible="{Binding HasResults}">
+        <ContentControl Content="{Binding Results}">
+          <ContentControl.ContentTemplate>
+            <DataTemplate x:DataType="vm:ResultsViewModel">
+              <Panel>
+                <v:FolderTreeView DataContext="{Binding Folders}"
+                                  IsVisible="{Binding $parent[Panel].((vm:ResultsViewModel)DataContext).IsFolders, FallbackValue=False}" />
+                <v:LargestFilesView DataContext="{Binding LargestFiles}"
+                                    IsVisible="{Binding $parent[Panel].((vm:ResultsViewModel)DataContext).IsLargestFiles, FallbackValue=False}" />
+                <v:DuplicatesView DataContext="{Binding Duplicates}"
+                                  IsVisible="{Binding $parent[Panel].((vm:ResultsViewModel)DataContext).IsDuplicates, FallbackValue=False}" />
+              </Panel>
+            </DataTemplate>
+          </ContentControl.ContentTemplate>
+        </ContentControl>
+      </Border>
+    </Panel>
+  </DockPanel>
+</UserControl>

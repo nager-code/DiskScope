@@ -1,0 +1,85 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:DiskScope.ViewModels"
+        xmlns:v="using:DiskScope.Views"
+        xmlns:c="using:DiskScope.Controls"
+        x:Class="DiskScope.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Title="DiskScope"
+        Width="1280" Height="820"
+        MinWidth="1000" MinHeight="600"
+        Icon="/Assets/app.ico"
+        WindowStartupLocation="CenterScreen">
+
+  <DockPanel>
+    <!-- =============================================================== Header -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource Surface}"
+            BorderBrush="{DynamicResource Line}"
+            BorderThickness="0,0,0,1"
+            Padding="20,12,16,12">
+      <Grid ColumnDefinitions="Auto,*,Auto">
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Border Width="36" Height="36" CornerRadius="9" Background="{DynamicResource Accent}">
+            <c:Icon Data="{StaticResource Icon.Scope}" Size="20" Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center" />
+          </Border>
+          <StackPanel VerticalAlignment="Center" Spacing="1">
+            <TextBlock Classes="h2" Text="DiskScope" />
+            <TextBlock Classes="muted small" Text="See what fills your drives – read-only, nothing is ever changed or deleted" />
+          </StackPanel>
+        </StackPanel>
+        <ToggleButton Grid.Column="2" Classes="tool" IsChecked="{Binding IsDark}" VerticalAlignment="Center"
+                      ToolTip.Tip="Dark colors" AutomationProperties.Name="Dark colors">
+          <c:Icon Data="{StaticResource Icon.Moon}" Size="18" />
+        </ToggleButton>
+      </Grid>
+    </Border>
+
+    <Grid ColumnDefinitions="280,*" Margin="20,16,20,20">
+      <!-- ================================================= Drives and folders -->
+      <Border Classes="card" Padding="12" VerticalAlignment="Top" Margin="0,0,16,0"
+              MaxHeight="{Binding $parent[Grid].Bounds.Height}">
+        <DockPanel>
+          <Grid DockPanel.Dock="Top" ColumnDefinitions="*,Auto" Margin="4,0,0,8">
+            <TextBlock Classes="h2" Text="Drives and folders" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="subtle" Command="{Binding AddFolderCommand}" Foreground="{DynamicResource AccentText}"
+                    FontWeight="SemiBold" Padding="8,6" ToolTip.Tip="Scan a single folder">
+              <StackPanel Spacing="4">
+                <c:Icon Data="{StaticResource Icon.Plus}" Size="14" StrokeThickness="2.4" />
+                <TextBlock Text="Folder" />
+              </StackPanel>
+            </Button>
+          </Grid>
+          <ListBox Classes="locations" ItemsSource="{Binding Locations}" SelectedItem="{Binding SelectedLocation}"
+                   AutomationProperties.Name="Drives and folders">
+            <ListBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:LocationViewModel">
+                <StackPanel Margin="14,10" Spacing="5">
+                  <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Panel Margin="0,0,8,0">
+                      <c:Icon Data="{StaticResource Icon.Drive}" Foreground="{DynamicResource Muted}" IsVisible="{Binding IsDrive}" />
+                      <c:Icon Data="{StaticResource Icon.Folder}" Foreground="{DynamicResource Muted}" IsVisible="{Binding IsFolder}" />
+                    </Panel>
+                    <TextBlock Grid.Column="1" FontSize="14" FontWeight="SemiBold" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Classes="icon" Margin="0,-6,-6,-6" IsVisible="{Binding IsFolder}"
+                            Command="{Binding $parent[ListBox].((vm:MainWindowViewModel)DataContext).RemoveFolderCommand}" CommandParameter="{Binding}"
+                            ToolTip.Tip="Take out of the list. The folder itself is not touched."
+                            AutomationProperties.Name="Take out of the list">
+                      <c:Icon Data="{StaticResource Icon.Dismiss}" Size="14" />
+                    </Button>
+                  </Grid>
+                  <c:ShareBar Height="6" Margin="0,2" Value="{Binding UsedShare}" Classes.low="{Binding IsLowOnSpace}" IsVisible="{Binding IsDrive}" />
+                  <TextBlock Classes="muted small" Text="{Binding DetailText}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding DetailText}" />
+                  <TextBlock Classes="cardline" Classes.running="{Binding IsScanning}" Classes.bad="{Binding HasError}" Text="{Binding CardLine}" />
+                </StackPanel>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </Border>
+
+      <v:LocationView Grid.Column="1" DataContext="{Binding SelectedLocation}"
+                      IsVisible="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).SelectedLocation, Converter={x:Static ObjectConverters.IsNotNull}, FallbackValue=False}" />
+    </Grid>
+  </DockPanel>
+</Window>

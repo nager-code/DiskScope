@@ -1,0 +1,60 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DiskScope.ViewModels"
+             xmlns:c="using:DiskScope.Controls"
+             x:Class="DiskScope.Views.LargestFilesView"
+             x:DataType="vm:LargestFilesViewModel">
+
+  <DockPanel>
+    <Grid DockPanel.Dock="Top" ColumnDefinitions="280,*,Auto" Margin="16,12">
+      <TextBox Text="{Binding NamePattern}" PlaceholderText="Filter by name, such as *.mp4" AutomationProperties.Name="Filter by name" />
+      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="16,0" IsVisible="{Binding HasFolder}">
+        <c:Icon Data="{StaticResource Icon.Folder}" Foreground="{DynamicResource Muted}" />
+        <TextBlock Text="{Binding FolderText}" MaxWidth="360" TextTrimming="PathSegmentEllipsis" VerticalAlignment="Center" ToolTip.Tip="{Binding FolderText}" />
+        <Button Classes="link" Command="{Binding ShowAllFoldersCommand}" VerticalAlignment="Center">
+          <TextBlock Text="Show all folders" />
+        </Button>
+      </StackPanel>
+      <TextBlock Grid.Column="2" Classes="muted small" VerticalAlignment="Center" Text="The 1,000 largest" />
+    </Grid>
+
+    <Border DockPanel.Dock="Top" Classes="columns" BorderThickness="0,1">
+      <Grid ColumnDefinitions="2*,2*,88,110,136,32">
+        <TextBlock Classes="heading" Text="File" />
+        <TextBlock Grid.Column="1" Classes="heading" Margin="16,0,0,0" Text="Folder" />
+        <TextBlock Grid.Column="2" Classes="heading" HorizontalAlignment="Right" Text="Size" />
+        <TextBlock Grid.Column="4" Classes="heading" HorizontalAlignment="Right" Text="Modified" />
+      </Grid>
+    </Border>
+
+    <Panel>
+      <TextBlock Classes="muted" HorizontalAlignment="Center" VerticalAlignment="Center" Text="No files found" IsVisible="{Binding IsEmpty}" />
+      <ListBox Classes="table" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" AutomationProperties.Name="Largest files">
+        <ListBox.ContextMenu>
+          <ContextMenu>
+            <MenuItem Header="Show in file manager" Command="{Binding ShowInFileManagerCommand}" CommandParameter="{Binding SelectedRow}" />
+            <MenuItem Header="Copy path" Command="{Binding CopyPathCommand}" CommandParameter="{Binding SelectedRow}" />
+          </ContextMenu>
+        </ListBox.ContextMenu>
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="vm:FileRowViewModel">
+            <Grid ColumnDefinitions="2*,2*,88,110,136,32" Background="Transparent">
+              <Grid ColumnDefinitions="Auto,*">
+                <c:Icon Data="{StaticResource Icon.File}" Foreground="{DynamicResource Muted}" Margin="0,0,8,0" />
+                <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
+              </Grid>
+              <TextBlock Grid.Column="1" Classes="cell muted" Margin="16,0,0,0" TextTrimming="PathSegmentEllipsis" Text="{Binding Folder}" ToolTip.Tip="{Binding Folder}" />
+              <TextBlock Grid.Column="2" Classes="cell right strong" Text="{Binding Size}" />
+              <c:ShareBar Grid.Column="3" Margin="16,0,0,0" Value="{Binding Share}" />
+              <TextBlock Grid.Column="4" Classes="cell right muted" Text="{Binding Modified}" />
+              <Button Grid.Column="5" Classes="icon row" HorizontalAlignment="Right" ToolTip.Tip="Show in file manager" AutomationProperties.Name="Show in file manager"
+                      Command="{Binding $parent[ListBox].((vm:LargestFilesViewModel)DataContext).ShowInFileManagerCommand}" CommandParameter="{Binding}">
+                <c:Icon Data="{StaticResource Icon.Open}" Size="14" />
+              </Button>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Panel>
+  </DockPanel>
+</UserControl>
