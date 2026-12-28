@@ -63,7 +63,7 @@ internal static class TestTrees
         void Add(int index)
         {
             var folder = tree.Folders[index];
-            lines.Add($"{tree.GetFolderPath(index)[prefix..]}: {folder.TotalFiles} files, {folder.TotalFolders} folders, {folder.TotalSize} bytes");
+            lines.Add($"{tree.GetFolderPath(index)[prefix..]}: {folder.TotalFiles} files, {folder.TotalFolders} folders, {folder.TotalSize} bytes, {folder.Content}");
             for (var i = folder.FirstFile; i < folder.FirstFile + folder.FileCount; i++)
             {
                 lines.Add($"{tree.GetFilePath(i)[prefix..]} {tree.Files[i].Size} {tree.Files[i].LastWriteTicks}");

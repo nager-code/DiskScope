@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using DiskScope.Core.Analysis;
+using DiskScope.Core.Model;
 using DiskScope.ViewModels;
 
 namespace DiskScope.Tests;
@@ -80,6 +81,27 @@ public sealed class FolderTreeViewModelTests
         Assert.Equal("/", _tree.SelectedRow?.Name);
         _tree.SelectParent(Row("/"));
         Assert.Equal("/", _tree.SelectedRow?.Name);
+    }
+
+    [Fact]
+    public void Folders_that_were_not_read_do_not_look_empty()
+    {
+        var files = TestTree.Create(
+            [("users/other", FolderContent.NoAccess), ("users/gone", FolderContent.Unreadable), ("link", FolderContent.Link), ("mount", FolderContent.OtherDrive)],
+            ("users/me/a", 100), ("empty/none", 0));
+        var tree = new FolderTreeViewModel(files, new FolderSorter(), _ui);
+        tree.Expand(Get("users"));
+
+        Assert.Equal(("No access", "–", "–", "–", ""), (Get("other").Size, Get("other").Files, Get("other").DirectFiles, Get("other").Folders, Get("other").ShareText));
+        Assert.Equal(("Not readable", "Link", "Other drive"), (Get("gone").Size, Get("link").Size, Get("mount").Size));
+        Assert.Equal(("0 bytes", "1", "0.0 %"), (Get("empty").Size, Get("empty").Files, Get("empty").ShareText));
+
+        // The folders above say that something is missing; links are left out on purpose
+        Assert.Equal(["/", "users", "gone", "other"], tree.Rows.Where(r => r.IsIncomplete).Select(r => r.Name));
+        Assert.StartsWith("2 folders below could not be read", Get("users").IncompleteNote);
+        Assert.StartsWith("You do not have the rights", Get("other").IncompleteNote);
+
+        FolderRowViewModel Get(string name) => tree.Rows.Single(r => r.Name == name);
     }
 
     [Fact]

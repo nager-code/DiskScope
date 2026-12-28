@@ -67,6 +67,8 @@ public sealed class DirectoryScannerTests
         var tree = TestTrees.Scan(temp.Root);
         Directory.Delete(temp.Path("real/junction"));
         Assert.Equal((1, 2, 5000L), (tree.Folders[0].TotalFiles, tree.Folders[0].TotalFolders, tree.Folders[0].TotalSize));
+        Assert.Equal(FolderContent.Link, tree.Folders[tree.Folder("real/junction")].Content);
+        Assert.Equal(0, tree.Folders[0].TotalUnread); // Left out on purpose, so nothing is missing
     }
 
     [Fact]
@@ -79,28 +81,53 @@ public sealed class DirectoryScannerTests
         var scanner = new DirectoryScanner(new FakeBoundary(temp.Path("mounted")));
         var tree = scanner.Scan(temp.Root, new ScanProgress(), Token).Tree;
         Assert.Equal((1, 2), (tree.Folders[0].TotalFiles, tree.Folders[0].TotalFolders));
+        Assert.Equal((FolderContent.Known, FolderContent.OtherDrive), (tree.Folders[tree.Folder("own")].Content, tree.Folders[tree.Folder("mounted")].Content));
     }
 
     [Fact]
-    public void Folders_without_access_are_counted()
+    public void Folders_without_access_are_marked()
     {
-        Assert.SkipWhen(OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess, "Needs a user without full access.");
+        // Windows can lock out administrators as well, other systems cannot
+        Assert.SkipWhen(!OperatingSystem.IsWindows() && Environment.IsPrivilegedProcess, "Needs a user without full access.");
         using var temp = new TempFolder();
         temp.AddFile("open/a.bin", 1);
-        temp.AddFile("closed/b.bin", 1);
-#pragma warning disable CA1416 // Skipped on Windows
-        File.SetUnixFileMode(temp.Path("closed"), UnixFileMode.None);
+        temp.AddFile("parent/closed/b.bin", 1);
+        Directory.CreateDirectory(temp.Path("parent/empty"));
+        var closed = temp.Path("parent/closed");
+        SetAccess(closed, allowed: false);
         try
         {
             var outcome = new DirectoryScanner(new ScanBoundary()).Scan(temp.Root, new ScanProgress(), Token);
-            Assert.Equal((1, 1), (outcome.Unreadable, outcome.Tree.Folders[0].TotalFiles));
-            Assert.Throws<ScanFailedException>(() => new DirectoryScanner(new ScanBoundary()).Scan(temp.Path("closed"), new ScanProgress(), Token));
+            var tree = outcome.Tree;
+            Assert.Equal((1, 1), (outcome.Unreadable, tree.Folders[0].TotalFiles));
+            Assert.Equal((FolderContent.NoAccess, 1), Get("parent/closed"));
+            Assert.Equal((FolderContent.Known, 1), Get("parent"));
+            Assert.Equal((FolderContent.Known, 1), Get(""));
+            Assert.Equal((FolderContent.Known, 0), Get("parent/empty"));
+            Assert.Equal((FolderContent.Known, 0), Get("open"));
+            Assert.Throws<ScanFailedException>(() => new DirectoryScanner(new ScanBoundary()).Scan(closed, new ScanProgress(), Token));
+
+            (FolderContent, int) Get(string path) => (tree.Folders[tree.Folder(path)].Content, tree.Folders[tree.Folder(path)].TotalUnread);
         }
         finally
         {
-            File.SetUnixFileMode(temp.Path("closed"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            SetAccess(closed, allowed: true);
         }
-#pragma warning restore CA1416
+    }
+
+    private static void SetAccess(string folder, bool allowed)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            // S-1-1-0 is everyone, RD the right to list a folder
+            using var process = System.Diagnostics.Process.Start("icacls.exe", [folder, allowed ? "/remove:d" : "/deny", allowed ? "*S-1-1-0" : "*S-1-1-0:(RD)"]);
+            process.WaitForExit();
+            Assert.Equal(0, process.ExitCode);
+        }
+        else
+        {
+            File.SetUnixFileMode(folder, allowed ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute : UnixFileMode.None);
+        }
     }
 
     [Fact]

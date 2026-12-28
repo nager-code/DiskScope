@@ -140,6 +140,19 @@ public sealed class MasterFileTableScannerTests
     }
 
     [Fact]
+    public void Links_to_folders_are_marked()
+    {
+        const uint junction = 0xA000_0003, oneDrive = 0x9000_001A;
+        var volume = new NtfsVolumeBuilder();
+        volume.AddLink(NtfsVolumeBuilder.Root, "junction", junction);
+        volume.AddFile(volume.AddLink(NtfsVolumeBuilder.Root, "OneDrive", oneDrive), "a.txt", 10);
+
+        var tree = Scan(volume.Build()).Tree;
+        Assert.Equal(FolderContent.Link, tree.Folders[tree.Folder("junction")].Content);
+        Assert.Equal((FolderContent.Known, 1), (tree.Folders[tree.Folder("OneDrive")].Content, tree.Folders[tree.Folder("OneDrive")].TotalFiles));
+    }
+
+    [Fact]
     public void Damaged_and_deleted_records_are_left_out()
     {
         var builder = new NtfsVolumeBuilder();

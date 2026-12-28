@@ -44,7 +44,7 @@ There are two ways to scan. DiskScope takes the first one that works:
 |---|---|---|
 | Reads | the Master File Table (MFT) in one go | one folder after the other, on all processor cores |
 | Works for | whole NTFS drives, on Windows **as administrator** | everything else: single folders, other file systems, no administrator rights |
-| Folders without access | included | left out, and counted in the summary |
+| Folders without access | included | shown with *No access* instead of a size, and marked in the folders above them |
 
 Windows only gives administrators access to the file table. Without these rights, DiskScope offers to restart as
 administrator; it also works without.
@@ -54,7 +54,7 @@ with 4 cores:
 
 | | Files | File table | Folders |
 |---|---|---|---|
-| Windows, system drive with 120 to 300 MB/s, nothing in the file cache | 1,235,000 | 4 to 11 s | stopped after 120 s |
+| Windows, system drive with 120 to 300 MB/s, nothing in the file cache | 1,235,000 | 4 to 12 s | stopped after 120 s |
 | Linux, everything in the file cache | 200,000 | 0.06 s | |
 | Linux, everything in the file cache | 1,000,000 | | 0.8 to 0.9 s (`du`: 1.7 s) |
 
@@ -69,12 +69,13 @@ the same 16 KB at the start and at the end, and the same checksum (XXH128) of th
 - A file with several names (hard links) counts once for each of them, as in the Windows Explorer. `C:\Windows` therefore
   looks larger than it is. Hard links are no duplicates, as removing one frees nothing.
 - Files that are only in the cloud (OneDrive) count with 0 bytes and are never opened, so nothing is downloaded.
-- Links to other folders are not followed, and a scan stays on its drive.
+- Links to other folders are shown as *Link* and not followed, and a scan stays on its drive.
 - The file table on the drive can be a few seconds behind: Windows writes changes with a delay.
 
 ## Installation
 
-The packages of a [release](../../releases) contain everything, .NET does not have to be installed:
+The packages of a [release](../../releases) contain everything, .NET does not have to be installed. The app is a single
+file of about 23 MB:
 
 - **Windows**: unpack `DiskScope-<version>-win-x64.zip` and start `DiskScope.exe`. The app is not signed, unless a
   certificate is set up (see [Releases](#releases)); SmartScreen then warns at the first start.
@@ -90,6 +91,9 @@ dotnet run --project tests/DiskScope.Core.Tests   # Tests of the scanners and th
 dotnet run --project tests/DiskScope.Tests        # Tests of the view models
 build/publish.sh                                  # Packages for Linux and Windows in publish/
 ```
+
+The packages are trimmed: code that is never used is left out. This cannot see what is only used through reflection. The
+build warns about such code, and in CI a warning is an error.
 
 ### Structure
 

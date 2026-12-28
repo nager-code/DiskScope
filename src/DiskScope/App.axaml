@@ -491,6 +491,11 @@
       <Setter Property="TextAlignment" Value="Right" />
     </Style>
 
+    <!-- Tips would take over the alignment of the cell they belong to -->
+    <Style Selector="ToolTip">
+      <Setter Property="TextBlock.TextAlignment" Value="Left" />
+    </Style>
+
     <!-- Tables in a narrow window leave out the columns that matter least, so that the names keep their room -->
     <ContainerQuery Name="table" Query="max-width:930">
       <Style Selector=":is(Control).wide">
