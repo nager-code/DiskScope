@@ -1,0 +1,94 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DiskScope.ViewModels"
+             xmlns:c="using:DiskScope.Controls"
+             x:Class="DiskScope.Views.DuplicatesView"
+             x:DataType="vm:DuplicatesViewModel">
+
+  <Panel>
+    <!-- ============================================================= Before -->
+    <StackPanel Spacing="10" Width="420" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsIntroVisible}">
+      <Border Classes="round" Width="56" Height="56" CornerRadius="28" HorizontalAlignment="Center">
+        <c:Icon Data="{StaticResource Icon.Stack}" Size="26" HorizontalAlignment="Center" />
+      </Border>
+      <TextBlock Classes="h2" FontSize="17" TextAlignment="Center" Text="Find files that exist more than once" />
+      <TextBlock Classes="muted" TextAlignment="Center" TextWrapping="Wrap" LineHeight="20"
+                 Text="Files count as duplicates only if their whole contents are the same; their names do not matter. Large files take a while, because they have to be read." />
+      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8,0,0">
+        <ComboBox ItemsSource="{x:Static vm:DuplicatesViewModel.MinimumSizes}" SelectedItem="{Binding MinimumSize}" MinWidth="170"
+                  DisplayMemberBinding="{Binding Text, DataType=vm:MinimumSizeOption}" AutomationProperties.Name="Which files" />
+        <Button Classes="primary" Command="{Binding FindCommand}">
+          <StackPanel>
+            <c:Icon Data="{StaticResource Icon.Search}" StrokeThickness="2.2" />
+            <TextBlock Text="Find duplicates" />
+          </StackPanel>
+        </Button>
+      </StackPanel>
+    </StackPanel>
+
+    <!-- ============================================================= During -->
+    <StackPanel Spacing="12" Width="560" HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding IsSearching}">
+      <TextBlock Classes="h2" FontSize="17" TextAlignment="Center" Text="Looking for duplicates" />
+      <ProgressBar Minimum="0" Maximum="100" Value="{Binding Progress}" />
+      <TextBlock Classes="muted tabular" TextAlignment="Center" TextWrapping="Wrap" Text="{Binding ProgressText}" />
+      <Button Classes="outline" HorizontalAlignment="Center" Content="Cancel" Command="{Binding FindCancelCommand}" />
+    </StackPanel>
+
+    <!-- ============================================================== After -->
+    <DockPanel IsVisible="{Binding IsResultVisible}">
+      <Border DockPanel.Dock="Top" Padding="16,12" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+        <Grid ColumnDefinitions="*,Auto">
+          <StackPanel VerticalAlignment="Center" Spacing="2" Margin="0,0,16,0">
+            <TextBlock Classes="tabular" TextWrapping="Wrap" IsVisible="{Binding HasDuplicates}">
+              <Run FontWeight="SemiBold" Text="{Binding WastedText, Mode=OneWay}" />
+              <Run Text="{Binding SummaryText, Mode=OneWay}" />
+            </TextBlock>
+            <TextBlock Classes="strong" Text="No duplicates found" IsVisible="{Binding IsEmpty}" />
+            <TextBlock Classes="muted small" Text="{Binding UnreadableText}" IsVisible="{Binding HasUnreadable}" />
+          </StackPanel>
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+            <ComboBox ItemsSource="{x:Static vm:DuplicatesViewModel.MinimumSizes}" SelectedItem="{Binding MinimumSize}" MinWidth="170"
+                      DisplayMemberBinding="{Binding Text, DataType=vm:MinimumSizeOption}" AutomationProperties.Name="Which files" />
+            <Button Classes="outline" Command="{Binding FindCommand}">
+              <StackPanel>
+                <c:Icon Data="{StaticResource Icon.Refresh}" />
+                <TextBlock Text="Search again" />
+              </StackPanel>
+            </Button>
+          </StackPanel>
+        </Grid>
+      </Border>
+
+      <ListBox Classes="table" ItemsSource="{Binding Rows}" AutomationProperties.Name="Duplicates">
+        <ListBox.DataTemplates>
+          <DataTemplate DataType="vm:DuplicateGroupRowViewModel">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+              <c:Icon Data="{StaticResource Icon.Stack}" Foreground="{DynamicResource AccentText}" Margin="0,0,8,0" />
+              <TextBlock Grid.Column="1" Classes="cell strong" Text="{Binding Name}" />
+              <TextBlock Grid.Column="2" Classes="cell muted" Margin="16,0" Text="{Binding Detail}" />
+              <Border Grid.Column="3" Classes="badge accent" ToolTip.Tip="The space all but one of them take">
+                <TextBlock Classes="tabular" Text="{Binding Wasted}" />
+              </Border>
+            </Grid>
+          </DataTemplate>
+          <DataTemplate DataType="vm:DuplicateFileRowViewModel">
+            <Grid ColumnDefinitions="*,130,68" Margin="24,0,0,0" Background="Transparent">
+              <TextBlock Classes="cell" TextTrimming="PathSegmentEllipsis" Text="{Binding Path}" ToolTip.Tip="{Binding Path}" />
+              <TextBlock Grid.Column="1" Classes="cell right muted" Text="{Binding Modified}" />
+              <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Classes="icon row" ToolTip.Tip="Copy path" AutomationProperties.Name="Copy path"
+                        Command="{Binding $parent[ListBox].((vm:DuplicatesViewModel)DataContext).CopyPathCommand}" CommandParameter="{Binding}">
+                  <c:Icon Data="{StaticResource Icon.Copy}" Size="14" />
+                </Button>
+                <Button Classes="icon row" ToolTip.Tip="Show in file manager" AutomationProperties.Name="Show in file manager"
+                        Command="{Binding $parent[ListBox].((vm:DuplicatesViewModel)DataContext).ShowInFileManagerCommand}" CommandParameter="{Binding}">
+                  <c:Icon Data="{StaticResource Icon.Open}" Size="14" />
+                </Button>
+              </StackPanel>
+            </Grid>
+          </DataTemplate>
+        </ListBox.DataTemplates>
+      </ListBox>
+    </DockPanel>
+  </Panel>
+</UserControl>

@@ -1,0 +1,20 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <!-- Version of local builds. Release packages take theirs from the tag (v1.2.0 -> 1.2.0), see build/publish.sh. -->
+    <Version>1.0.0</Version>
+    <Product>DiskScope</Product>
+    <Company>nager.software</Company>
+    <Copyright>Copyright (c) 2026 nager.software</Copyright>
+    <NeutralLanguage>en</NeutralLanguage>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <!-- In CI a warning fails the build, so the code stays free of warnings. Local builds only show them. -->
+  <PropertyGroup Condition="'$(CI)' == 'true'">
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+</Project>

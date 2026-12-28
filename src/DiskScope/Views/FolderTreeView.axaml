@@ -1,0 +1,103 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:DiskScope.ViewModels"
+             xmlns:v="using:DiskScope.Views"
+             xmlns:a="using:DiskScope.Core.Analysis"
+             xmlns:c="using:DiskScope.Controls"
+             x:Class="DiskScope.Views.FolderTreeView"
+             x:DataType="vm:FolderTreeViewModel">
+
+  <DockPanel Container.Name="table" Container.Sizing="Width">
+    <Border DockPanel.Dock="Top" Classes="columns">
+      <Grid ColumnDefinitions="*,78,106,Auto,88,156,Auto,32">
+        <Button Grid.Column="0" Classes="column" HorizontalAlignment="Left" Command="{Binding SortByCommand}" CommandParameter="{x:Static a:FolderSort.Name}"
+                Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.Name}}" Classes.ascending="{Binding !IsDescending}">
+          <StackPanel>
+            <TextBlock Text="Folder" />
+            <c:Icon Data="{StaticResource Icon.ChevronDown}" />
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="1" Classes="column" HorizontalAlignment="Right" Command="{Binding SortByCommand}" CommandParameter="{x:Static a:FolderSort.Files}"
+                Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.Files}}" Classes.ascending="{Binding !IsDescending}" ToolTip.Tip="Files in the folder and in everything below it">
+          <StackPanel>
+            <TextBlock Text="Files" />
+            <c:Icon Data="{StaticResource Icon.ChevronDown}" />
+          </StackPanel>
+        </Button>
+        <Button Grid.Column="2" Classes="column" HorizontalAlignment="Right" Command="{Binding SortByCommand}" CommandParameter="{x:Static a:FolderSort.DirectFiles}"
+                Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.DirectFiles}}" Classes.ascending="{Binding !IsDescending}" ToolTip.Tip="Files in the folder itself, without subfolders">
+          <StackPanel>
+            <TextBlock Text="Directly inside" />
+            <c:Icon Data="{StaticResource Icon.ChevronDown}" />
+          </StackPanel>
+        </Button>
+        <Panel Grid.Column="3" Width="90" Classes="medium">
+          <Button Classes="column" HorizontalAlignment="Right" Command="{Binding SortByCommand}" CommandParameter="{x:Static a:FolderSort.Folders}"
+                  Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.Folders}}" Classes.ascending="{Binding !IsDescending}" ToolTip.Tip="Folders below it, at any depth">
+            <StackPanel>
+              <TextBlock Text="Subfolders" />
+              <c:Icon Data="{StaticResource Icon.ChevronDown}" />
+            </StackPanel>
+          </Button>
+        </Panel>
+        <Button Grid.Column="4" Classes="column" HorizontalAlignment="Right" Command="{Binding SortByCommand}" CommandParameter="{x:Static a:FolderSort.Size}"
+                Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.Size}}" Classes.ascending="{Binding !IsDescending}" ToolTip.Tip="Size of all files in the folder and in everything below it">
+          <StackPanel>
+            <TextBlock Text="Size" />
+            <c:Icon Data="{StaticResource Icon.ChevronDown}" />
+          </StackPanel>
+        </Button>
+        <TextBlock Grid.Column="5" Classes="heading" Margin="24,0,0,0" Text="{Binding ShareHeader}" />
+        <Panel Grid.Column="6" Width="136" Classes="wide">
+          <Button Classes="column" HorizontalAlignment="Right" Command="{Binding SortByCommand}" CommandParameter="{x:Static a:FolderSort.Modified}"
+                  Classes.sorted="{Binding Sort, Converter={x:Static v:SortConverter.IsSorted}, ConverterParameter={x:Static a:FolderSort.Modified}}" Classes.ascending="{Binding !IsDescending}">
+            <StackPanel>
+              <TextBlock Text="Modified" />
+              <c:Icon Data="{StaticResource Icon.ChevronDown}" />
+            </StackPanel>
+          </Button>
+        </Panel>
+      </Grid>
+    </Border>
+
+    <ListBox x:Name="List" Classes="table" ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
+             AutomationProperties.Name="Files per folder">
+      <ListBox.ContextMenu>
+        <ContextMenu>
+          <MenuItem Header="Largest files in this folder" Command="{Binding ShowLargestFilesCommand}" CommandParameter="{Binding SelectedRow}" />
+          <MenuItem Header="Show in file manager" Command="{Binding ShowInFileManagerCommand}" CommandParameter="{Binding SelectedRow}" />
+          <MenuItem Header="Copy path" Command="{Binding CopyPathCommand}" CommandParameter="{Binding SelectedRow}" />
+        </ContextMenu>
+      </ListBox.ContextMenu>
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="vm:FolderRowViewModel">
+          <Grid ColumnDefinitions="*,78,106,Auto,88,156,Auto,32" Background="Transparent">
+            <Grid ColumnDefinitions="Auto,24,Auto,*">
+              <Border Width="{Binding Indent}" />
+              <Button Grid.Column="1" Classes="chevron" Classes.open="{Binding IsExpanded}" IsVisible="{Binding HasFolders}"
+                      HorizontalAlignment="Left" VerticalAlignment="Center" AutomationProperties.Name="Open or close"
+                      Command="{Binding $parent[ListBox].((vm:FolderTreeViewModel)DataContext).ToggleCommand}" CommandParameter="{Binding}">
+                <c:Icon Data="{StaticResource Icon.Chevron}" Size="14" StrokeThickness="2.2" />
+              </Button>
+              <c:Icon Grid.Column="2" Data="{StaticResource Icon.Folder}" Foreground="{DynamicResource Muted}" Margin="2,0,8,0" />
+              <TextBlock Grid.Column="3" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Path}" />
+            </Grid>
+            <TextBlock Grid.Column="1" Classes="cell right strong" Text="{Binding Files}" />
+            <TextBlock Grid.Column="2" Classes="cell right" Text="{Binding DirectFiles}" />
+            <TextBlock Grid.Column="3" Width="90" Classes="cell right medium" Text="{Binding Folders}" />
+            <TextBlock Grid.Column="4" Classes="cell right strong" Text="{Binding Size}" />
+            <Grid Grid.Column="5" ColumnDefinitions="*,52" Margin="24,0,0,0">
+              <c:ShareBar Value="{Binding Share}" />
+              <TextBlock Grid.Column="1" Classes="cell right muted small" Text="{Binding ShareText}" />
+            </Grid>
+            <TextBlock Grid.Column="6" Width="136" Classes="cell right muted wide" Text="{Binding Modified}" />
+            <Button Grid.Column="7" Classes="icon row" HorizontalAlignment="Right" ToolTip.Tip="Show in file manager" AutomationProperties.Name="Show in file manager"
+                    Command="{Binding $parent[ListBox].((vm:FolderTreeViewModel)DataContext).ShowInFileManagerCommand}" CommandParameter="{Binding}">
+              <c:Icon Data="{StaticResource Icon.Open}" Size="14" />
+            </Button>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>DiskScope.Core</RootNamespace>
+    <!-- For the generated P/Invoke code (LibraryImport) -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- XxHash128 for comparing file contents -->
+    <PackageReference Include="System.IO.Hashing" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DiskScope.Core.Tests" />
+  </ItemGroup>
+</Project>
