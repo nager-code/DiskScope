@@ -44,6 +44,7 @@ public sealed partial class JsonSettingsStore : ISettingsStore
             if (File.Exists(file) && JsonSerializer.Deserialize(File.ReadAllText(file), JsonContext.Default.AppSettings) is { } settings)
             {
                 settings.Folders = settings.Folders?.Where(f => !string.IsNullOrWhiteSpace(f)).ToList() ?? [];
+                settings.FolderColumns = settings.FolderColumns?.Where(c => c is not null).ToList() ?? [];
                 return settings;
             }
         }

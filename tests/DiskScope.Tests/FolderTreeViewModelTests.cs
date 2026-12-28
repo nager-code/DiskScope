@@ -14,7 +14,7 @@ public sealed class FolderTreeViewModelTests
     {
         var files = TestTree.Create(
             ("large/video.mp4", 700), ("many/a", 100), ("many/b", 100), ("many/sub/c", 50), ("many/sub/deep/d", 50), ("root.txt", 0));
-        _tree = new FolderTreeViewModel(files, new FolderSorter(), _ui);
+        _tree = new FolderTreeViewModel(files, new FolderSorter(), _ui, FolderColumns.Load(new FakeSettings()));
     }
 
     private FolderRowViewModel Row(string name) => _tree.Rows.Single(r => r.Name == name);
@@ -89,7 +89,7 @@ public sealed class FolderTreeViewModelTests
         var files = TestTree.Create(
             [("users/other", FolderContent.NoAccess), ("users/gone", FolderContent.Unreadable), ("link", FolderContent.Link), ("mount", FolderContent.OtherDrive)],
             ("users/me/a", 100), ("empty/none", 0));
-        var tree = new FolderTreeViewModel(files, new FolderSorter(), _ui);
+        var tree = new FolderTreeViewModel(files, new FolderSorter(), _ui, _tree.Columns);
         tree.Expand(Get("users"));
 
         Assert.Equal(("No access", "–", "–", "–", ""), (Get("other").Size, Get("other").Files, Get("other").DirectFiles, Get("other").Folders, Get("other").ShareText));

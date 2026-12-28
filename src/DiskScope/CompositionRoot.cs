@@ -16,6 +16,7 @@ internal static class CompositionRoot
     {
         var settings = new JsonSettingsStore();
         var folderSorter = new FolderSorter();
+        var folderColumns = FolderColumns.Load(settings);
         var largestFiles = new LargestFilesFinder();
         var duplicates = new DuplicateFinder(new FileFingerprinter(new SystemFileIdentityReader()));
         var elevation = new ElevationService(shutdown);
@@ -31,7 +32,7 @@ internal static class CompositionRoot
         LocationViewModel CreateLocation(LocationInfo location) => new(location, scans, elevation, CreateResults);
 
         ResultsViewModel CreateResults(ScanResult result) => new(
-            new FolderTreeViewModel(result.Tree, folderSorter, ui),
+            new FolderTreeViewModel(result.Tree, folderSorter, ui, folderColumns),
             new LargestFilesViewModel(result.Tree, largestFiles, ui),
             new DuplicatesViewModel(result.Tree, duplicates, settings, ui));
     }

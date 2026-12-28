@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using DiskScope.Controls;
 using DiskScope.Core.Analysis;
 using DiskScope.Core.Model;
 using DiskScope.Services;
@@ -16,16 +17,20 @@ public sealed partial class FolderTreeViewModel : ObservableObject
     private readonly IFolderSorter _sorter;
     private readonly IUiServices _ui;
 
-    public FolderTreeViewModel(FileSystemTree tree, IFolderSorter sorter, IUiServices ui)
+    public FolderTreeViewModel(FileSystemTree tree, IFolderSorter sorter, IUiServices ui, TableColumns columns)
     {
         _tree = tree;
         _sorter = sorter;
         _ui = ui;
+        Columns = columns;
         Rebuild(new HashSet<int> { FileSystemTree.Root });
         SelectedRow = Rows[0];
     }
 
     public RowCollection<FolderRowViewModel> Rows { get; } = [];
+
+    /// <summary>The columns of the table, the same for every drive and folder.</summary>
+    public TableColumns Columns { get; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ShowLargestFilesCommand), nameof(ShowInFileManagerCommand), nameof(CopyPathCommand))]
@@ -57,6 +62,9 @@ public sealed partial class FolderTreeViewModel : ObservableObject
         Rebuild(Rows.Where(r => r.IsExpanded).Select(r => r.Folder).ToHashSet());
         SelectedRow = Rows.FirstOrDefault(r => r.Folder == selected);
     }
+
+    [RelayCommand]
+    private void ResetColumns() => Columns.Reset();
 
     [RelayCommand]
     private void Toggle(FolderRowViewModel row)

@@ -136,7 +136,7 @@ internal sealed class FakeDuplicates : IDuplicateFinder
 internal static class Results
 {
     public static ResultsViewModel Create(ScanResult result) => new(
-        new FolderTreeViewModel(result.Tree, new FolderSorter(), new FakeUi()),
+        new FolderTreeViewModel(result.Tree, new FolderSorter(), new FakeUi(), FolderColumns.Load(new FakeSettings())),
         new LargestFilesViewModel(result.Tree, new LargestFilesFinder(), new FakeUi()),
         new DuplicatesViewModel(result.Tree, new FakeDuplicates(), new FakeSettings(), new FakeUi()));
 }

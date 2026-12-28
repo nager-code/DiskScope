@@ -11,4 +11,10 @@ public sealed class AppSettings
 
     /// <summary>The search for duplicates ignores files smaller than this.</summary>
     public long MinimumDuplicateSize { get; set; } = 1024 * 1024;
+
+    /// <summary>The columns of "Files per folder" from left to right. Empty as long as they are as they came.</summary>
+    public List<ColumnSetting> FolderColumns { get; set; } = [];
 }
+
+/// <param name="Width">Null for the column that takes the room the others leave.</param>
+public sealed record ColumnSetting(string Name, double? Width);

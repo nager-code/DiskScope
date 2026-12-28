@@ -14,7 +14,8 @@
     Typography:    TextBlock.h2 .muted .small .strong .tabular .big
     Surfaces:      Border.card .badge(.accent/.warn/.bad) .divider .round(.warn/.bad)
     Buttons:       Button.primary .outline .subtle .link .icon .column (sorts a table), ToggleButton.tool, RadioButton.tab
-    Lists:         ListBox.locations (cards), ListBox.table (rows of a table)
+    Lists:         ListBox.locations (cards), ListBox.table (rows of a table), c:TableHeader and c:TableRow (columns that
+                   can be moved)
     Icons:         Icon.* (24×24, lines), drawn by c:Icon
   -->
 
@@ -497,11 +498,6 @@
     </Style>
 
     <!-- Tables in a narrow window leave out the columns that matter least, so that the names keep their room -->
-    <ContainerQuery Name="table" Query="max-width:930">
-      <Style Selector=":is(Control).wide">
-        <Setter Property="IsVisible" Value="False" />
-      </Style>
-    </ContainerQuery>
     <ContainerQuery Name="table" Query="max-width:800">
       <Style Selector=":is(Control).medium">
         <Setter Property="IsVisible" Value="False" />
@@ -519,6 +515,15 @@
       <Setter Property="FontSize" Value="12" />
       <Setter Property="FontWeight" Value="SemiBold" />
       <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <!-- Headings can be dragged, and so can the lines between them -->
+    <Style Selector="c|TableHeader">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="LineBrush" Value="{DynamicResource Line}" />
+      <Setter Property="MarkerBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="c|TableHeader > :is(Control)">
+      <Setter Property="ClipToBounds" Value="True" />
     </Style>
     <Style Selector="Border.columns TextBlock.heading">
       <Setter Property="Foreground" Value="{DynamicResource Muted}" />
