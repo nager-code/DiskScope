@@ -36,7 +36,10 @@ public sealed class WindowsVolumeTests(ITestOutputHelper output)
         output.WriteLine($"{result.Tree.Files.Length:N0} files and {result.Tree.Folders.Length:N0} folders on {drive} in {result.Duration.TotalSeconds:0.00} s, {result.Unreadable} unreadable");
 
         var folder = result.Tree.Folder(Path.GetFileName(temp.Root));
-        Assert.Equal(TestTrees.Scan(temp.Root).Describe(), result.Tree.Describe(folder));
+        var expected = TestTrees.Scan(temp.Root).Describe();
+        Directory.Delete(temp.Path("junction")); // Deleting the folder around it would fail
+        Assert.Contains(expected, line => line.StartsWith(@"\junction:") && line.EndsWith("Link"));
+        Assert.Equal(expected, result.Tree.Describe(folder));
     }
 
     /// <summary>Windows keeps changes in memory for a few seconds before it writes them to the drive.</summary>
