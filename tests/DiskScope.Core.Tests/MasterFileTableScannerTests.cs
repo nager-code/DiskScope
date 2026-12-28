@@ -73,8 +73,10 @@ public sealed class MasterFileTableScannerTests
     [Theory]
     [InlineData(4096, 1024, 512)]
     [InlineData(65536, 1024, 512)]
+    [InlineData(131072, 1024, 512)]
     [InlineData(512, 1024, 512)]
     [InlineData(4096, 4096, 4096)]
+    [InlineData(65536, 4096, 4096)]
     [InlineData(2 * 1024 * 1024, 1024, 512)]
     public void Reads_all_sizes_of_clusters_and_records(int clusterSize, int recordSize, int sectorSize)
     {
@@ -84,6 +86,26 @@ public sealed class MasterFileTableScannerTests
 
         var root = Scan(builder.Build(recordsPerPiece: 7), sectorSize: sectorSize).Tree.Folders[FileSystemTree.Root];
         Assert.Equal((100, 1, 4950L), (root.TotalFiles, root.TotalFolders, root.TotalSize));
+    }
+
+    /// <summary>The bytes that mkntfs writes for clusters of 4 KB, 64 KB, 128 KB and 1 MB, and for records of 1 KB.</summary>
+    [Theory]
+    [InlineData(0x08, 512, 4096)]
+    [InlineData(0x80, 512, 65536)]
+    [InlineData(0xF8, 512, 131072)]
+    [InlineData(0xF5, 512, 1024 * 1024)]
+    [InlineData(0x10, 4096, 65536)]
+    public void Reads_the_cluster_size_as_a_real_volume_has_it(byte value, short sectorSize, int clusterSize)
+    {
+        var sector = new byte[NtfsBootSector.ReadLength];
+        "NTFS    "u8.CopyTo(sector.AsSpan(3));
+        BitConverter.TryWriteBytes(sector.AsSpan(0x0B), sectorSize);
+        sector[0x0D] = value;
+        BitConverter.TryWriteBytes(sector.AsSpan(0x28), 1L << 30);
+        BitConverter.TryWriteBytes(sector.AsSpan(0x30), 4L);
+        sector[0x40] = 0xF6;
+
+        Assert.Equal((clusterSize, 1024), (NtfsBootSector.Parse(sector).ClusterSize, NtfsBootSector.Parse(sector).RecordSize));
     }
 
     [Theory]

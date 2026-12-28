@@ -266,13 +266,12 @@ internal sealed class NtfsVolumeBuilder(int clusterSize = 4096, int recordSize =
     {
         "NTFS    "u8.CopyTo(volume[3..]);
         BinaryPrimitives.WriteInt16LittleEndian(volume[0x0B..], (short)sectorSize);
-        volume[0x0D] = ToSizeByte(clusterSize, sectorSize);
+        // As Windows writes it: up to 128 sectors their count, above that the negative power of two of the count
+        volume[0x0D] = clusterSize / sectorSize <= 0x80 ? (byte)(clusterSize / sectorSize) : (byte)-int.Log2(clusterSize / sectorSize);
         BinaryPrimitives.WriteInt64LittleEndian(volume[0x28..], volume.Length / sectorSize);
         BinaryPrimitives.WriteInt64LittleEndian(volume[0x30..], tableCluster);
         volume[0x40] = recordSize >= clusterSize ? (byte)(recordSize / clusterSize) : (byte)-int.Log2(recordSize);
     }
-
-    private static byte ToSizeByte(int size, int unit) => size / unit < 0x80 ? (byte)(size / unit) : (byte)-int.Log2(size);
 }
 
 /// <summary>Volumes in memory. Checks that they are read as a real one has to be: in whole sectors.</summary>
