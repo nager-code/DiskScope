@@ -43,13 +43,17 @@ internal sealed class MasterFileTable
     /// <summary>Reads records in a row into the buffer, whose length says how many.</summary>
     public void ReadRecords(long firstRecord, Span<byte> buffer)
     {
-        var position = firstRecord * RecordSize;
+        ReadThrough(_volume, firstRecord * RecordSize, buffer);
+    }
+
+    internal void ReadThrough(IVolumeReader volume, long position, Span<byte> buffer)
+    {
         while (!buffer.IsEmpty)
         {
             var run = FindRun(position / _clusterSize);
             var offsetInRun = position - run.FileCluster * _clusterSize;
             var length = (int)Math.Min(buffer.Length, run.Count * _clusterSize - offsetInRun);
-            _volume.ReadExactly(buffer[..length], run.VolumeCluster * _clusterSize + offsetInRun);
+            volume.ReadExactly(buffer[..length], run.VolumeCluster * _clusterSize + offsetInRun);
             buffer = buffer[length..];
             position += length;
         }
