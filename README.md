@@ -54,11 +54,11 @@ with 4 cores:
 
 | | Files | File table | Folders |
 |---|---|---|---|
-| Windows, system drive with about 145 MB/s, nothing in the file cache | 1,235,000 | 10 s | stopped after 120 s |
+| Windows, system drive with 120 to 300 MB/s, nothing in the file cache | 1,235,000 | 4 to 11 s | stopped after 120 s |
 | Linux, everything in the file cache | 200,000 | 0.06 s | |
 | Linux, everything in the file cache | 1,000,000 | | 0.8 to 0.9 s (`du`: 1.7 s) |
 
-A million files take about 70 MB of memory in addition to what the app itself needs.
+A million files take about 70 MB of memory. With the 1,235,000 files above, the whole app took 330 MB.
 
 **Duplicates** are found in three steps, each only for the files that are left over from the one before: the same size,
 the same 16 KB at the start and at the end, and the same checksum (XXH128) of the whole content.
