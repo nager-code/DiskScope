@@ -12,6 +12,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private static readonly StringComparer PathComparer =
         OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
+    private readonly IDriveCatalog _drives;
     private readonly ISettingsStore _settings;
     private readonly IThemeService _theme;
     private readonly IUiServices _ui;
@@ -20,6 +21,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public MainWindowViewModel(IDriveCatalog drives, ISettingsStore settings, IThemeService theme, IUiServices ui,
         Func<LocationInfo, LocationViewModel> createLocation)
     {
+        _drives = drives;
         _settings = settings;
         _theme = theme;
         _ui = ui;
@@ -63,6 +65,36 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
         SelectedLocation = location;
         if (!location.IsScanning) location.ScanCommand.Execute(null);
+    }
+
+    /// <summary>
+    /// Looks at the drives again: their free space changes while the app runs, and drives are plugged in and out.
+    /// The window asks for this whenever the user comes back to it.
+    /// </summary>
+    [RelayCommand]
+    private async Task RefreshDrivesAsync()
+    {
+        // Asking a drive that sleeps or does not answer can take seconds
+        var drives = await Task.Run(_drives.GetDrives);
+
+        var position = 0;
+        foreach (var drive in drives)
+        {
+            var location = Locations.FirstOrDefault(l => l.IsDrive && PathComparer.Equals(l.Path, drive.Path));
+            if (location is null) Locations.Insert(position, _createLocation(new LocationInfo(drive.Path, drive)));
+            else location.Update(drive);
+            position = Locations.IndexOf(location ?? Locations[position]) + 1;
+        }
+
+        // A drive that is gone leaves the list, unless it still has something to show
+        foreach (var gone in Locations.Where(l => l.IsDrive && l.IsIdle && !drives.Any(d => PathComparer.Equals(d.Path, l.Path))).ToList())
+        {
+            var wasSelected = SelectedLocation == gone;
+            Locations.Remove(gone);
+            gone.Dispose();
+            if (wasSelected) SelectedLocation = Locations.FirstOrDefault();
+        }
+        SelectedLocation ??= Locations.FirstOrDefault();
     }
 
     [RelayCommand]

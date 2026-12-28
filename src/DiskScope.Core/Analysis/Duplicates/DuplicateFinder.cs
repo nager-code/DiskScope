@@ -1,15 +1,17 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using DiskScope.Core.Model;
+using DiskScope.Core.Platform;
 
 namespace DiskScope.Core.Analysis.Duplicates;
 
 /// <summary>
-/// Finds duplicates in three steps, each of which leaves fewer files for the next, more expensive one:
-/// files of the same size (known from the scan), of these the ones that start and end the same, and of these the ones
-/// that are the same as a whole.
+/// Finds duplicates in four steps, each of which leaves fewer files for the next, more expensive one:
+/// files of the same size (known from the scan), of these the ones that start and end the same, of the large ones
+/// among these the ones that are the same at a few places in between, and of all that is left the ones that are the
+/// same as a whole.
 /// </summary>
-public sealed class DuplicateFinder(IFileFingerprinter fingerprinter) : IDuplicateFinder
+public sealed class DuplicateFinder(IFileFingerprinter fingerprinter, IDriveTraits drives) : IDuplicateFinder
 {
     private static readonly int ThreadCount = Math.Clamp(Environment.ProcessorCount, 2, 8);
 
@@ -21,9 +23,12 @@ public sealed class DuplicateFinder(IFileFingerprinter fingerprinter) : IDuplica
         var watch = Stopwatch.StartNew();
         var unreadable = 0;
 
+        // A hard disk reads one file after the other faster than several at once: its head would jump between them
+        var threads = drives.HasSeekPenalty(tree.RootPath) ? 1 : ThreadCount;
+
         var candidates = FindSameSize(tree, minimumSize);
         progress.Start(DuplicateStage.Sampling, candidates.Length);
-        Process(candidates, cancellationToken, (ref Candidate candidate) =>
+        Process(candidates, threads, cancellationToken, (ref Candidate candidate) =>
         {
             if (fingerprinter.ReadSample(tree.GetFilePath(candidate.File), candidate.Size) is { } sample)
             {
@@ -40,11 +45,27 @@ public sealed class DuplicateFinder(IFileFingerprinter fingerprinter) : IDuplica
 
         var groups = GroupByHash(candidates).Select(WithoutHardLinks).Where(g => g.Length > 1).ToList();
         var complete = groups.Where(g => g[0].Size <= fingerprinter.SampleLength).ToList();
+        var remaining = groups.Where(g => g[0].Size > fingerprinter.SampleLength).SelectMany(g => g).ToArray();
+
+        // In the order of the tree again, as for the samples
+        var large = remaining.Where(c => c.Size >= fingerprinter.ProbedFrom).OrderBy(c => c.File).ToArray();
+        progress.Start(DuplicateStage.Probing, large.Length);
+        Process(large, threads, cancellationToken, (ref Candidate candidate) =>
+        {
+            var probes = fingerprinter.ReadProbes(tree.GetFilePath(candidate.File), candidate.Size);
+            // Alike are those with the same sample and the same probes. Only the whole file decides in the end, so
+            // it does no harm if two different pairs give the same number here.
+            candidate.Hash = unchecked(candidate.Hash * 0x9E37_79B9_7F4A_7C15UL + (probes ?? default));
+            candidate.IsRead = probes is not null;
+            if (probes is null) Interlocked.Increment(ref unreadable);
+            progress.Add(1);
+        });
 
         // Large files first, so that no thread is left alone with one at the end
-        var remaining = groups.Where(g => g[0].Size > fingerprinter.SampleLength).SelectMany(g => g).OrderByDescending(c => c.Size).ToArray();
+        remaining = remaining.Where(c => c.Size < fingerprinter.ProbedFrom).Concat(GroupByHash(large).SelectMany(g => g))
+            .OrderByDescending(c => c.Size).ThenBy(c => c.File).ToArray();
         progress.Start(DuplicateStage.Comparing, remaining.Sum(c => c.Size));
-        Process(remaining, cancellationToken, (ref Candidate candidate) =>
+        Process(remaining, threads, cancellationToken, (ref Candidate candidate) =>
         {
             var hash = fingerprinter.ReadAll(tree.GetFilePath(candidate.File), candidate.Size, progress.Add, cancellationToken);
             candidate.Hash = hash ?? default;
@@ -98,9 +119,9 @@ public sealed class DuplicateFinder(IFileFingerprinter fingerprinter) : IDuplica
 
     private delegate void CandidateAction(ref Candidate candidate);
 
-    private static void Process(Candidate[] candidates, CancellationToken cancellationToken, CandidateAction action)
+    private static void Process(Candidate[] candidates, int threads, CancellationToken cancellationToken, CandidateAction action)
     {
-        var options = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = ThreadCount };
+        var options = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = threads };
         // One at a time: the files differ too much in size to be dealt out in advance
         var next = Partitioner.Create(Enumerable.Range(0, candidates.Length), EnumerablePartitionerOptions.NoBuffering);
         Parallel.ForEach(next, options, i => action(ref candidates[i]));

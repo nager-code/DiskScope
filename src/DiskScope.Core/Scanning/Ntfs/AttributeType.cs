@@ -6,6 +6,7 @@ internal enum AttributeType : uint
     AttributeList = 0x20,
     FileName = 0x30,
     Data = 0x80,
+    IndexAllocation = 0xA0,
     ReparsePoint = 0xC0,
     End = 0xFFFF_FFFF,
 }

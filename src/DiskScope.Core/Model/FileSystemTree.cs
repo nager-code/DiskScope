@@ -13,15 +13,22 @@ public sealed class FileSystemTree
     private readonly FolderEntry[] _folders;
     private readonly FileEntry[] _files;
 
-    internal FileSystemTree(string rootPath, NameStore names, FolderEntry[] folders, FileEntry[] files)
+    internal FileSystemTree(string rootPath, NameStore names, FolderEntry[] folders, FileEntry[] files, bool knowsSizeOnDrive)
     {
         RootPath = rootPath;
+        KnowsSizeOnDrive = knowsSizeOnDrive;
         _names = names;
         _folders = folders;
         _files = files;
     }
 
     public string RootPath { get; }
+
+    /// <summary>
+    /// Whether the scan could tell the space that files take on the drive, and which names belong to the same file.
+    /// If not, the sizes of the folders are the sizes of the contents, and a file counts once for each of its names.
+    /// </summary>
+    public bool KnowsSizeOnDrive { get; }
 
     public ReadOnlySpan<FolderEntry> Folders => _folders;
 

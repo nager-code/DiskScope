@@ -16,8 +16,8 @@ public sealed partial class LargestFilesViewModel : ObservableObject
     private readonly IUiServices _ui;
     private int _folder = FileSystemTree.Root;
 
-    // Only the answer to the last question is shown
-    private int _query;
+    // Only the answer to the last question is shown: the search for the one before is stopped
+    private CancellationTokenSource? _search;
 
     public LargestFilesViewModel(FileSystemTree tree, ILargestFilesFinder finder, IUiServices ui)
     {
@@ -47,6 +47,9 @@ public sealed partial class LargestFilesViewModel : ObservableObject
     public bool HasFolder => _folder != FileSystemTree.Root;
 
     public string FolderText => _tree.GetFolderPath(_folder);
+
+    /// <summary>Whether the scan knows the space that files take on the drive. The list is ordered by it then.</summary>
+    public bool ShowsSizeOnDrive => _tree.KnowsSizeOnDrive;
 
     /// <summary>The search that runs at the moment.</summary>
     internal Task Current { get; private set; } = Task.CompletedTask;
@@ -78,12 +81,25 @@ public sealed partial class LargestFilesViewModel : ObservableObject
 
     private async Task RefreshAsync()
     {
-        var number = ++_query;
+        using var search = new CancellationTokenSource();
+        Interlocked.Exchange(ref _search, search)?.Cancel();
         var query = new LargestFilesQuery(MaxFiles, NamePattern, _folder);
-        var files = await Task.Run(() => _finder.Find(_tree, query));
-        if (number != _query) return;
+        IReadOnlyList<int> files;
+        try
+        {
+            files = await Task.Run(() => _finder.Find(_tree, query, search.Token), search.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _search, null, search);
+        }
+        if (search.IsCancellationRequested) return;
 
-        var largest = files.Count > 0 ? _tree.Files[files[0]].Size : 0;
+        var largest = files.Count > 0 ? _tree.Files[files[0]].SizeOnDrive : 0;
         Rows = files.Select(f => new FileRowViewModel(_tree, f, largest)).ToList();
         IsLoaded = true;
     }

@@ -84,7 +84,9 @@ internal sealed class FakeTheme : IThemeService
 
 internal sealed class FakeDrives(params DriveSummary[] drives) : IDriveCatalog
 {
-    public IReadOnlyList<DriveSummary> GetDrives() => drives;
+    public List<DriveSummary> Drives { get; } = [.. drives];
+
+    public IReadOnlyList<DriveSummary> GetDrives() => [.. Drives];
 }
 
 internal sealed class FakeElevation : IElevationService
@@ -115,8 +117,8 @@ internal sealed class FakeScans : IScanService
         return Next.Task;
     }
 
-    public void Finish(FileSystemTree tree, int unreadable = 0, ScanMethod method = ScanMethod.Folders) =>
-        Next.SetResult(new ScanResult(tree, method, unreadable, TimeSpan.FromSeconds(2.34)));
+    public void Finish(FileSystemTree tree, int unreadable = 0, ScanMethod method = ScanMethod.Folders, string? fasterWayFailed = null) =>
+        Next.SetResult(new ScanResult(tree, method, unreadable, TimeSpan.FromSeconds(2.34), fasterWayFailed));
 }
 
 internal sealed class FakeDuplicates : IDuplicateFinder
@@ -139,4 +141,17 @@ internal static class Results
         new FolderTreeViewModel(result.Tree, new FolderSorter(), new FakeUi(), FolderColumns.Load(new FakeSettings())),
         new LargestFilesViewModel(result.Tree, new LargestFilesFinder(), new FakeUi()),
         new DuplicatesViewModel(result.Tree, new FakeDuplicates(), new FakeSettings(), new FakeUi()));
+}
+
+/// <summary>A tree as a scan gives it that knows the space on the drive.</summary>
+internal static class DriveTree
+{
+    /// <param name="files">Names of files in the root with the size of their contents and the space they take.</param>
+    public static FileSystemTree Create(params (string Name, long Size, long SizeOnDrive)[] files)
+    {
+        var builder = new FileSystemTreeBuilder("/", 0) { KnowsSizeOnDrive = true };
+        var buffer = builder.CreateBuffer();
+        foreach (var (name, size, sizeOnDrive) in files) buffer.AddFile(0, buffer.StoreName(name), size, sizeOnDrive, 0);
+        return builder.Build(CancellationToken.None);
+    }
 }

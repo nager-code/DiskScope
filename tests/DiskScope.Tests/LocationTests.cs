@@ -42,6 +42,93 @@ public sealed class LocationTests
         Assert.Equal("2 files · 1.0 KB", location.CardLine);
         Assert.Equal("2 files in 1 folder · 1.0 KB · scanned in 2.3 s", location.SummaryText);
         Assert.Equal("1 folder could not be read", location.UnreadableText);
+        Assert.False(location.HasFallback);
+    }
+
+    [Fact]
+    public async Task Says_when_the_size_is_the_space_on_the_drive()
+    {
+        var location = Create(new LocationInfo("/data"));
+        var scan = location.ScanCommand.ExecuteAsync(null);
+        _scans.Finish(DriveTree.Create(("compressed.bin", 1 << 20, 2048)));
+        await scan;
+        Assert.Equal("1 file in 0 folders · 2.0 KB on the drive · scanned in 2.3 s", location.SummaryText);
+    }
+
+    [Fact]
+    public async Task Says_why_the_faster_way_was_not_taken()
+    {
+        var location = Create(new LocationInfo(Drive.Path, Drive));
+        var scan = location.ScanCommand.ExecuteAsync(null);
+        _scans.Finish(TestTree.Create(("a", 1)), fasterWayFailed: "The file table of C:\\ cannot be read: it is damaged.");
+        await scan;
+        Assert.True(location.HasFallback);
+        Assert.StartsWith("The file table of C:\\ cannot be read: it is damaged. The folders were read one after the other instead", location.FallbackText);
+
+        // The next scan starts without it
+        scan = location.ScanCommand.ExecuteAsync(null);
+        _scans.Finish(TestTree.Create(("a", 1)));
+        await scan;
+        Assert.False(location.HasFallback);
+    }
+
+    /// <summary>A mistake in the app must not take the window with it.</summary>
+    [Fact]
+    public async Task A_scan_that_fails_in_a_way_nobody_expected_is_a_failed_scan()
+    {
+        var location = Create(new LocationInfo("/data"));
+        var scan = location.ScanCommand.ExecuteAsync(null);
+        _scans.Next.SetException(new InvalidOperationException("Something nobody thought of."));
+        await scan;
+        Assert.Equal(("The scan failed: Something nobody thought of.", "Scan failed"), (location.ErrorText, location.CardLine));
+        Assert.False(location.IsScanning);
+    }
+
+    [Fact]
+    public async Task Drives_are_looked_at_again()
+    {
+        var other = new DriveSummary(@"D:\", "Data", "NTFS", 100 * Gigabyte, 50 * Gigabyte);
+        var drives = new FakeDrives(Drive, other);
+        var settings = new FakeSettings();
+        settings.Current.Folders.Add(Path.GetFullPath("/data/photos"));
+        var main = new MainWindowViewModel(drives, settings, new FakeTheme(), new FakeUi(), l => Create(l));
+        var windows = main.Locations[0];
+        main.SelectedLocation = main.Locations[1];
+
+        // Space was freed, a drive was plugged in, and another one is gone
+        drives.Drives[0] = Drive with { FreeSize = 400 * Gigabyte };
+        drives.Drives[1] = new DriveSummary(@"E:\", "Stick", "exFAT", 10 * Gigabyte, 5 * Gigabyte);
+        var changed = new List<string?>();
+        windows.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+        await main.RefreshDrivesCommand.ExecuteAsync(null);
+
+        Assert.Same(windows, main.Locations[0]);
+        Assert.Equal(("NTFS · 400.0 GB free of 500.0 GB", false), (windows.DetailText, windows.IsLowOnSpace));
+        Assert.Contains(nameof(LocationViewModel.UsedShare), changed);
+        Assert.Equal(["Windows (C:)", "Stick (E:)", "photos"], main.Locations.Select(l => l.Name));
+        Assert.Same(windows, main.SelectedLocation); // The one that was selected is gone
+
+        // Nothing has changed: nothing is told
+        changed.Clear();
+        await main.RefreshDrivesCommand.ExecuteAsync(null);
+        Assert.Empty(changed);
+        Assert.Equal(3, main.Locations.Count);
+    }
+
+    [Fact]
+    public async Task A_drive_that_is_gone_keeps_its_results()
+    {
+        var drives = new FakeDrives(Drive);
+        var main = new MainWindowViewModel(drives, new FakeSettings(), new FakeTheme(), new FakeUi(), l => Create(l));
+        var scan = main.Locations[0].ScanCommand.ExecuteAsync(null);
+        drives.Drives.Clear();
+        await main.RefreshDrivesCommand.ExecuteAsync(null);
+        Assert.Single(main.Locations); // Still scanning
+
+        _scans.Finish(TestTree.Create(("a", 1)));
+        await scan;
+        await main.RefreshDrivesCommand.ExecuteAsync(null);
+        Assert.True(Assert.Single(main.Locations).HasResults);
     }
 
     [Fact]

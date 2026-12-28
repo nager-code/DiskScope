@@ -18,7 +18,7 @@ internal static class CompositionRoot
         var folderSorter = new FolderSorter();
         var folderColumns = FolderColumns.Load(settings);
         var largestFiles = new LargestFilesFinder();
-        var duplicates = new DuplicateFinder(new FileFingerprinter(new SystemFileIdentityReader()));
+        var duplicates = new DuplicateFinder(new FileFingerprinter(new SystemFileIdentityReader()), new SystemDriveTraits());
         var elevation = new ElevationService(shutdown);
 
         // From the fastest to the one that always works

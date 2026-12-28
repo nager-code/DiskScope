@@ -29,7 +29,10 @@ public struct FolderEntry
     /// <summary>The number of folders below this one, at any depth.</summary>
     public int TotalFolders { get; internal set; }
 
-    /// <summary>The size of all files in this folder and all folders below it.</summary>
+    /// <summary>
+    /// The sum of <see cref="FileEntry.SizeOnDrive"/> of all files in this folder and all folders below it. Where the
+    /// scan knows it, also the space that these folders themselves take for their lists of entries.
+    /// </summary>
     public long TotalSize { get; internal set; }
 
     /// <summary>Whether the folder was read, and if not, why.</summary>

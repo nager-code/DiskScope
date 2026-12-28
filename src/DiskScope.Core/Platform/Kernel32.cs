@@ -14,6 +14,9 @@ internal static partial class Kernel32
     private const uint FlagBackupSemantics = 0x0200_0000;
     private const uint FlagOpenReparsePoint = 0x0020_0000;
 
+    private const uint StorageQueryProperty = 0x002D_1400;
+    private const uint SeekPenaltyProperty = 7;
+
     private const int FileAttributeTagInfoClass = 9;
     private const int FileIdInfoClass = 18;
 
@@ -44,6 +47,12 @@ internal static partial class Kernel32
     /// <summary>Whether a reparse point stands for another file or folder: symbolic links, junctions, mounted drives.</summary>
     public static bool IsNameSurrogate(uint reparseTag) => (reparseTag & 0x2000_0000) != 0;
 
+    /// <summary>
+    /// Whether a reparse point marks a file or folder of a cloud provider such as OneDrive. Files that are on the
+    /// drive have it as well as those that are only in the cloud.
+    /// </summary>
+    public static bool IsCloudTag(uint reparseTag) => (reparseTag & 0xFFFF_0FFF) == 0x9000_001A;
+
     /// <summary>The volume and the number of a file on it: the same for all hard links to one file.</summary>
     [SupportedOSPlatform("windows")]
     public static unsafe (ulong Volume, UInt128 File)? GetFileId(SafeFileHandle handle)
@@ -51,6 +60,23 @@ internal static partial class Kernel32
         FileIdInfo info;
         return GetFileInformationByHandleEx(handle, FileIdInfoClass, &info, (uint)sizeof(FileIdInfo))
             ? (info.VolumeSerialNumber, new UInt128(info.FileIdHigh, info.FileIdLow))
+            : null;
+    }
+
+    /// <summary>
+    /// Whether a volume such as \\.\C: is on a drive that has to move a head to reach a file; null when the drive does
+    /// not say. Needs no special rights.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    public static unsafe bool? HasSeekPenalty(string device)
+    {
+        using var handle = CreateFile(device, 0, ShareAll, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+        if (handle.IsInvalid) return null;
+        var query = new StoragePropertyQuery { PropertyId = SeekPenaltyProperty };
+        SeekPenaltyDescriptor answer = default;
+        return DeviceIoControl(handle, StorageQueryProperty, &query, (uint)sizeof(StoragePropertyQuery), &answer, (uint)sizeof(SeekPenaltyDescriptor), out var length, IntPtr.Zero)
+               && length >= sizeof(SeekPenaltyDescriptor)
+            ? answer.IncursSeekPenalty != 0
             : null;
     }
 
@@ -68,6 +94,27 @@ internal static partial class Kernel32
     [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static unsafe partial bool GetFileInformationByHandleEx(SafeFileHandle file, int infoClass, void* info, uint size);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static unsafe partial bool DeviceIoControl(SafeFileHandle device, uint code, void* input, uint inputLength, void* output, uint outputLength,
+        out uint returned, IntPtr overlapped);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct StoragePropertyQuery
+    {
+        public uint PropertyId;
+        public uint QueryType;
+        public uint AdditionalParameters;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SeekPenaltyDescriptor
+    {
+        public uint Version;
+        public uint Size;
+        public byte IncursSeekPenalty;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct FileAttributeTagInfo

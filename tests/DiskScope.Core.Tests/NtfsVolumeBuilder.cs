@@ -39,7 +39,7 @@ internal sealed class NtfsVolumeBuilder(int clusterSize = 4096, int recordSize =
     public int AddFolder(int parent, string name) => Add(InUse | Directory, 0, StandardInformation(), FileName(parent, name));
 
     public int AddLink(int parent, string name, uint reparseTag) =>
-        Add(InUse | Directory, 0, StandardInformation(FileAttributes.ReparsePoint), FileName(parent, name), Resident(0xC0, BitConverter.GetBytes((ulong)reparseTag)));
+        Add(InUse | Directory, 0, StandardInformation(FileAttributes.ReparsePoint), FileName(parent, name), ReparsePoint(reparseTag));
 
     public int AddFile(int parent, string name, long size, FileAttributes attributes = FileAttributes.Normal) =>
         Add(InUse, 0, StandardInformation(attributes), FileName(parent, name), Data(size));
@@ -48,6 +48,9 @@ internal sealed class NtfsVolumeBuilder(int clusterSize = 4096, int recordSize =
     public int AddRecord(int baseRecord, params byte[][] attributes) => Add(InUse, baseRecord, attributes);
 
     public int AddDeleted(int parent, string name) => Add(0, 0, StandardInformation(), FileName(parent, name), Data(1));
+
+    /// <summary>Turns a record added with <see cref="AddRecord"/> into a folder.</summary>
+    public void MakeFolder(int record) => _records[record][0x16] |= (byte)Directory;
 
     /// <summary>Damages a record as if Windows had written only half of it.</summary>
     public void Tear(int record) => _records[record][510] ^= 0xFF;
@@ -79,7 +82,20 @@ internal sealed class NtfsVolumeBuilder(int clusterSize = 4096, int recordSize =
         return Resident(0x30, value);
     }
 
-    public static byte[] Data(long size, long firstCluster = 0) => NonResident(0x80, size, firstCluster, [0x11, 0x01, 0x01]);
+    /// <param name="allocated">The space on the volume; without it, the size in whole clusters of 4 KB.</param>
+    /// <param name="compressed">
+    /// What a compressed or sparse file really takes. Such a file says in <paramref name="allocated"/> what it would take otherwise.
+    /// </param>
+    public static byte[] Data(long size, long firstCluster = 0, long? allocated = null, long? compressed = null, string name = "") =>
+        NonResident(0x80, size, firstCluster, [0x11, 0x01, 0x01], allocated ?? (size + 4095) / 4096 * 4096, compressed, name);
+
+    /// <summary>The list of the entries of a folder that has too many for its record.</summary>
+    public static byte[] IndexAllocation(long allocated) => NonResident(0xA0, allocated, 0, [0x11, 0x01, 0x01], allocated);
+
+    public static byte[] ReparsePoint(uint tag) => Resident(0xC0, BitConverter.GetBytes((ulong)tag));
+
+    /// <summary>The contents of a file that is small enough to lie in its record.</summary>
+    public static byte[] ResidentData(int size) => Resident(0x80, new byte[size]);
 
     public static byte[] NamedStream(string name, int size)
     {
@@ -102,17 +118,26 @@ internal sealed class NtfsVolumeBuilder(int clusterSize = 4096, int recordSize =
         return attribute;
     }
 
-    private static byte[] NonResident(uint type, long size, long firstCluster, ReadOnlySpan<byte> runs)
+    private static byte[] NonResident(uint type, long size, long firstCluster, ReadOnlySpan<byte> runs, long allocated = 0, long? compressed = null, string name = "")
     {
-        var attribute = new byte[Align(0x40 + runs.Length + 1)];
+        // The name comes after the header, which is longer for compressed and sparse attributes, and the runs after the name
+        var header = compressed is null ? 0x40 : 0x48;
+        var runOffset = Align(header + name.Length * 2);
+        var attribute = new byte[Align(runOffset + runs.Length + 1)];
         BinaryPrimitives.WriteUInt32LittleEndian(attribute, type);
         BinaryPrimitives.WriteInt32LittleEndian(attribute.AsSpan(4), attribute.Length);
         attribute[8] = 1;
+        attribute[9] = (byte)name.Length;
+        BinaryPrimitives.WriteInt16LittleEndian(attribute.AsSpan(0x0A), (short)header);
+        if (compressed is not null) BinaryPrimitives.WriteUInt16LittleEndian(attribute.AsSpan(0x0C), 0x8000);
         BinaryPrimitives.WriteInt64LittleEndian(attribute.AsSpan(0x10), firstCluster);
-        BinaryPrimitives.WriteInt16LittleEndian(attribute.AsSpan(0x20), 0x40);
-        // Only the first part of a file knows its size
+        BinaryPrimitives.WriteInt16LittleEndian(attribute.AsSpan(0x20), (short)runOffset);
+        // Only the first part of a file knows its sizes
+        BinaryPrimitives.WriteInt64LittleEndian(attribute.AsSpan(0x28), firstCluster == 0 ? allocated : 0x7777);
         BinaryPrimitives.WriteInt64LittleEndian(attribute.AsSpan(0x30), firstCluster == 0 ? size : 0x7777);
-        runs.CopyTo(attribute.AsSpan(0x40));
+        if (compressed is { } taken) BinaryPrimitives.WriteInt64LittleEndian(attribute.AsSpan(0x40), taken);
+        Encoding.Unicode.GetBytes(name, attribute.AsSpan(header));
+        runs.CopyTo(attribute.AsSpan(runOffset));
         return attribute;
     }
 

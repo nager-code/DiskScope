@@ -6,12 +6,19 @@ namespace DiskScope.Core.Model;
 /// Collects what a scanner finds and puts it in order as a <see cref="FileSystemTree"/>.
 /// A scanner identifies folders by numbers of its own choice and reports them in any order, from any number of
 /// threads (one <see cref="Buffer"/> each). What is not connected to the root is left out.
+/// The order of the tree only depends on the order within each buffer, and on the order of the buffers.
 /// </summary>
 public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
 {
     private readonly NameStore _names = new();
     private readonly Lock _lock = new();
     private readonly List<Buffer> _buffers = [];
+
+    /// <summary>Whether the scanner gives the space that files take on the drive, see <see cref="FileSystemTree.KnowsSizeOnDrive"/>.</summary>
+    public bool KnowsSizeOnDrive { get; set; }
+
+    /// <summary>The space the root folder itself takes on the drive, for its list of entries; 0 when it is not known.</summary>
+    public long RootSizeOnDrive { get; set; }
 
     /// <summary>A buffer for one thread.</summary>
     public Buffer CreateBuffer()
@@ -30,7 +37,7 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         SetContents(folders, indexOfId);
         cancellationToken.ThrowIfCancellationRequested();
         AddTotals(folders, files);
-        return new FileSystemTree(rootPath, _names, folders, files);
+        return new FileSystemTree(rootPath, _names, folders, files, KnowsSizeOnDrive);
     }
 
     /// <summary>Orders the folders level by level from the root. Folders that cannot be reached are dropped.</summary>
@@ -71,7 +78,7 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         var ids = new int[byParent.Length + 1];
         var folders = new FolderEntry[byParent.Length + 1];
         ids[0] = rootId;
-        folders[0] = new FolderEntry { Parent = -1 };
+        folders[0] = new FolderEntry { Parent = -1, TotalSize = RootSizeOnDrive };
         var count = 1;
         for (var i = 0; i < count; i++)
         {
@@ -83,7 +90,7 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
                 ref readonly var folder = ref found[byParent[c]];
                 ids[count] = folder.Id;
                 indexOfId[folder.Id] = count;
-                folders[count++] = new FolderEntry { Name = folder.Name, Parent = i, LastWriteTicks = folder.LastWriteTicks };
+                folders[count++] = new FolderEntry { Name = folder.Name, Parent = i, LastWriteTicks = folder.LastWriteTicks, TotalSize = folder.SizeOnDrive };
             }
         }
         if (count < folders.Length) Array.Resize(ref folders, count);
@@ -114,15 +121,51 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         }
 
         var files = GC.AllocateUninitializedArray<FileEntry>(total);
+        var identities = new List<UInt128>();
+        var named = new List<int>();
         foreach (var buffer in _buffers)
         {
-            foreach (ref readonly var file in CollectionsMarshal.AsSpan(buffer.Files))
+            var found = CollectionsMarshal.AsSpan(buffer.Files);
+            var names = CollectionsMarshal.AsSpan(buffer.Names);
+            var name = 0;
+            for (var i = 0; i < found.Length; i++)
             {
+                ref readonly var file = ref found[i];
+                var isName = name < names.Length && names[name].File == i;
                 var folder = IndexOf(indexOfId, file.Folder);
-                if (folder >= 0) files[next[folder]++] = new FileEntry(file.Name, folder, file.Size, file.LastWriteTicks);
+                if (folder >= 0)
+                {
+                    var index = next[folder]++;
+                    files[index] = new FileEntry(file.Name, folder, file.Size, file.SizeOnDrive, file.LastWriteTicks);
+                    if (isName)
+                    {
+                        identities.Add(names[name].Identity);
+                        named.Add(index);
+                    }
+                }
+                if (isName) name++;
             }
         }
+        CountSpaceOnce([.. identities], [.. named], files);
         return files;
+    }
+
+    /// <summary>
+    /// Leaves the space of a file with several names to the name that comes first in the tree: the one closest to the
+    /// root. The same name gets it in every scan, as long as nothing has changed.
+    /// </summary>
+    private static void CountSpaceOnce(UInt128[] identities, int[] indexes, FileEntry[] files)
+    {
+        Array.Sort(identities, indexes);
+        for (int start = 0, end; start < identities.Length; start = end)
+        {
+            var first = indexes[start];
+            for (end = start + 1; end < identities.Length && identities[end] == identities[start]; end++) first = Math.Min(first, indexes[end]);
+            for (var i = start; i < end; i++)
+            {
+                if (indexes[i] != first) files[indexes[i]] = files[indexes[i]].WithoutSpace();
+            }
+        }
     }
 
     private void SetContents(FolderEntry[] folders, int[] indexOfId)
@@ -140,7 +183,7 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
 
     private static void AddTotals(FolderEntry[] folders, FileEntry[] files)
     {
-        foreach (ref readonly var file in files.AsSpan()) folders[file.Folder].TotalSize += file.Size;
+        foreach (ref readonly var file in files.AsSpan()) folders[file.Folder].TotalSize += file.SizeOnDrive;
 
         // From the last folder to the first: a folder is complete before it is added to the one it is in
         for (var i = folders.Length - 1; i >= 0; i--)
@@ -182,18 +225,34 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         /// <summary>Here <see cref="FileEntry.Folder"/> is still the ID the scanner gave.</summary>
         internal List<FileEntry> Files { get; } = [];
 
+        /// <summary>The files of <see cref="Files"/> that are one of several names of a file, in the order of their indexes.</summary>
+        internal List<(int File, UInt128 Identity)> Names { get; } = [];
+
         internal List<(int Folder, FolderContent Content)> Contents { get; } = [];
 
         public NameRef StoreName(ReadOnlySpan<char> name) => _names.Write(name);
 
-        public void AddFolder(int id, int parentId, NameRef name, long lastWriteTicks)
+        /// <param name="sizeOnDrive">The space the folder itself takes on the drive, for its list of entries; 0 when it is not known.</param>
+        public void AddFolder(int id, int parentId, NameRef name, long lastWriteTicks, long sizeOnDrive = 0)
         {
             ArgumentOutOfRangeException.ThrowIfNegative(id);
-            Folders.Add(new FoundFolder { Id = id, ParentId = parentId, Name = name, LastWriteTicks = lastWriteTicks });
+            Folders.Add(new FoundFolder { Id = id, ParentId = parentId, Name = name, LastWriteTicks = lastWriteTicks, SizeOnDrive = sizeOnDrive });
         }
 
+        /// <summary>Adds a file of which only the size of its contents is known.</summary>
         public void AddFile(int folderId, NameRef name, long size, long lastWriteTicks) =>
-            Files.Add(new FileEntry(name, folderId, size, lastWriteTicks));
+            Files.Add(new FileEntry(name, folderId, size, size, lastWriteTicks));
+
+        /// <param name="sizeOnDrive">The space the file takes on the drive.</param>
+        /// <param name="identity">
+        /// For a file with several names (hard links): a number that all of its names share and no other file has.
+        /// Its space then counts for one of the names only. 0 for a file with one name.
+        /// </param>
+        public void AddFile(int folderId, NameRef name, long size, long sizeOnDrive, long lastWriteTicks, UInt128 identity = default)
+        {
+            if (identity != default) Names.Add((Files.Count, identity));
+            Files.Add(new FileEntry(name, folderId, size, sizeOnDrive, lastWriteTicks));
+        }
 
         /// <summary>Says why a folder was not read. Without this, its contents count as known.</summary>
         public void SetContent(int folderId, FolderContent content) => Contents.Add((folderId, content));
@@ -205,5 +264,6 @@ public sealed class FileSystemTreeBuilder(string rootPath, int rootId)
         public int ParentId;
         public NameRef Name;
         public long LastWriteTicks;
+        public long SizeOnDrive;
     }
 }

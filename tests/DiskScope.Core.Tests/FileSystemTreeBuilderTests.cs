@@ -17,6 +17,49 @@ public sealed class FileSystemTreeBuilderTests
     }
 
     [Fact]
+    public void Folders_take_the_space_on_the_drive_and_not_the_size_of_the_contents()
+    {
+        var builder = new FileSystemTreeBuilder("/", 0) { KnowsSizeOnDrive = true, RootSizeOnDrive = 4000 };
+        var buffer = builder.CreateBuffer();
+        buffer.AddFolder(1, 0, buffer.StoreName("folder"), 0, sizeOnDrive: 300);
+        buffer.AddFile(1, buffer.StoreName("compressed"), 1_000_000, 20, 0);
+        buffer.AddFile(0, buffer.StoreName("plain"), 5, 4096, 0);
+
+        var tree = builder.Build(TestContext.Current.CancellationToken);
+        Assert.True(tree.KnowsSizeOnDrive);
+        Assert.Equal((1_000_000L, 20L), (tree.File("folder/compressed").Size, tree.File("folder/compressed").SizeOnDrive));
+        Assert.Equal((320L, 4000L + 4096 + 320), (tree.Folders[tree.Folder("folder")].TotalSize, tree.Folders[FileSystemTree.Root].TotalSize));
+        Assert.False(TestTrees.Create(("a", 1)).KnowsSizeOnDrive);
+    }
+
+    /// <summary>
+    /// Several names of one file take its space once. It goes to the name that is closest to the root, whichever
+    /// thread found which name, so that two scans of the same drive show the same.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_file_with_several_names_takes_its_space_once(bool otherOrder)
+    {
+        var builder = new FileSystemTreeBuilder("/", 0) { KnowsSizeOnDrive = true };
+        var first = builder.CreateBuffer();
+        var second = builder.CreateBuffer();
+        var (deep, top) = otherOrder ? (second, first) : (first, second);
+        first.AddFolder(1, 0, first.StoreName("a"), 0);
+        first.AddFolder(2, 1, first.StoreName("b"), 0);
+        deep.AddFile(2, deep.StoreName("deep name"), 500, 4096, 0, identity: 77);
+        deep.AddFile(2, deep.StoreName("another file"), 500, 4096, 0, identity: 78);
+        top.AddFile(1, top.StoreName("name further up"), 500, 4096, 0, identity: 77);
+        top.AddFile(1, top.StoreName("no other name"), 500, 4096, 0);
+        top.AddFile(1, top.StoreName("no other name either"), 500, 4096, 0);
+
+        var tree = builder.Build(TestContext.Current.CancellationToken);
+        Assert.Equal((4096L, 0L), (tree.File("a/name further up").SizeOnDrive, tree.File("a/b/deep name").SizeOnDrive));
+        Assert.Equal((500L, 4096L), (tree.File("a/b/deep name").Size, tree.File("a/b/another file").SizeOnDrive));
+        Assert.Equal((4 * 4096L, 4096L, 5), (tree.Folders[0].TotalSize, tree.Folders[tree.Folder("a/b")].TotalSize, tree.Folders[0].TotalFiles));
+    }
+
+    [Fact]
     public void Paths_are_joined_to_the_root()
     {
         var s = Path.DirectorySeparatorChar;

@@ -55,6 +55,11 @@ public sealed partial class DuplicatesViewModel : ObservableObject, IDisposable
         nameof(SummaryText), nameof(WastedText), nameof(UnreadableText), nameof(HasUnreadable))]
     public partial DuplicateResult? Result { get; private set; }
 
+    /// <summary>Why the last search ended early; empty when it did not.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasError))]
+    public partial string ErrorText { get; private set; } = string.Empty;
+
     [ObservableProperty]
     public partial double Progress { get; private set; }
 
@@ -77,6 +82,8 @@ public sealed partial class DuplicatesViewModel : ObservableObject, IDisposable
 
     public bool HasUnreadable => Result is { Unreadable: > 0 };
 
+    public bool HasError => ErrorText.Length > 0;
+
     public string UnreadableText => Result is { } r
         ? $"{Texts.Files(r.Unreadable)} could not be read and {(r.Unreadable == 1 ? "is" : "are")} left out"
         : string.Empty;
@@ -92,6 +99,7 @@ public sealed partial class DuplicatesViewModel : ObservableObject, IDisposable
     private async Task FindAsync(CancellationToken cancellationToken)
     {
         var progress = new DuplicateProgress();
+        ErrorText = string.Empty;
         IsSearching = true;
         try
         {
@@ -103,6 +111,11 @@ public sealed partial class DuplicatesViewModel : ObservableObject, IDisposable
         catch (OperationCanceledException)
         {
             // What was found before stays
+        }
+        catch (Exception ex)
+        {
+            // Whatever it was: the window stays, and says so
+            ErrorText = $"The search failed: {(ex is AggregateException { InnerException: { } inner } ? inner : ex).Message}";
         }
         finally
         {
@@ -125,8 +138,9 @@ public sealed partial class DuplicatesViewModel : ObservableObject, IDisposable
         ProgressText = progress.Stage switch
         {
             _ when total == 0 => "Looking for files of the same size",
-            DuplicateStage.Sampling => $"Step 1 of 2: comparing the start and end of files of the same size – {Texts.Number(done)} of {Texts.Files(total)}",
-            _ => $"Step 2 of 2: comparing whole files – {SizeText.Format(done)} of {SizeText.Format(total)}",
+            DuplicateStage.Sampling => $"Step 1 of 3: comparing the start and end of files of the same size – {Texts.Number(done)} of {Texts.Files(total)}",
+            DuplicateStage.Probing => $"Step 2 of 3: comparing parts in the middle of large files – {Texts.Number(done)} of {Texts.Files(total)}",
+            _ => $"Step 3 of 3: comparing whole files – {SizeText.Format(done)} of {SizeText.Format(total)}",
         };
     }
 

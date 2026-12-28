@@ -9,8 +9,8 @@ public sealed class DuplicateFinderTests
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static Task<DuplicateResult> FindAsync(TempFolder temp, long minimumSize = 1, IFileFingerprinter? fingerprinter = null) =>
-        new DuplicateFinder(fingerprinter ?? new FileFingerprinter(new SystemFileIdentityReader()))
+    private static Task<DuplicateResult> FindAsync(TempFolder temp, long minimumSize = 1, IFileFingerprinter? fingerprinter = null, bool hardDisk = false) =>
+        new DuplicateFinder(fingerprinter ?? new FileFingerprinter(new SystemFileIdentityReader()), new FakeDrive(hardDisk))
             .FindAsync(TestTrees.Scan(temp.Root), minimumSize, new DuplicateProgress(), Token);
 
     private static byte[] Contents(int size, int seed)
@@ -101,7 +101,7 @@ public sealed class DuplicateFinderTests
         File.Delete(temp.Path("deleted"));
         File.AppendAllText(temp.Path("grown"), "more");
 
-        var result = await new DuplicateFinder(new FileFingerprinter(new SystemFileIdentityReader())).FindAsync(tree, 1, new DuplicateProgress(), Token);
+        var result = await new DuplicateFinder(new FileFingerprinter(new SystemFileIdentityReader()), new FakeDrive(false)).FindAsync(tree, 1, new DuplicateProgress(), Token);
         Assert.Equal(["a", "b"], Assert.Single(result.Groups).Files.Select(tree.GetFileName).Order());
         Assert.Equal(2, result.Unreadable);
     }
@@ -117,7 +117,64 @@ public sealed class DuplicateFinderTests
 
         var counting = new CountingFingerprinter(new FileFingerprinter(new SystemFileIdentityReader()));
         await FindAsync(temp, fingerprinter: counting);
-        Assert.Equal((22, 2), (counting.Samples, counting.WholeFiles));
+        Assert.Equal((22, 0, 2), (counting.Samples, counting.Probes, counting.WholeFiles));
+    }
+
+    /// <summary>Images of disks and the like: the same size, the same start and end, and different in between.</summary>
+    [Fact]
+    public async Task Large_files_are_compared_at_a_few_places_before_they_are_read_to_the_end()
+    {
+        const int size = 6 * 1024 * 1024;
+        using var temp = new TempFolder();
+        var contents = Contents(size, 1);
+        temp.AddFile("a", contents);
+        temp.AddFile("b", contents);
+        for (var i = 0; i < 6; i++)
+        {
+            // Everything between the start and the end is different
+            var other = (byte[])contents.Clone();
+            new Random(100 + i).NextBytes(other.AsSpan(64 * 1024, size - 128 * 1024));
+            temp.AddFile($"different/{i}", other);
+        }
+        // One different byte is not found by looking at a few places: these two are read to the end
+        var almost = (byte[])contents.Clone();
+        almost[size / 2 + 12345] ^= 1;
+        temp.AddFile("almost", almost);
+
+        var counting = new CountingFingerprinter(new FileFingerprinter(new SystemFileIdentityReader()));
+        var result = await FindAsync(temp, fingerprinter: counting);
+        Assert.Equal((9, 9, 3), (counting.Samples, counting.Probes, counting.WholeFiles));
+        Assert.Equal(2, Assert.Single(result.Groups).Files.Count);
+    }
+
+    [Theory]
+    [InlineData(4 * 1024 * 1024 - 1, 0)] // Just too small to be worth it
+    [InlineData(4 * 1024 * 1024, 2)]
+    public async Task Only_large_files_are_compared_in_the_middle(int size, int probes)
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("a", Contents(size, 1));
+        temp.AddFile("b", Contents(size, 1));
+
+        var counting = new CountingFingerprinter(new FileFingerprinter(new SystemFileIdentityReader()));
+        var result = await FindAsync(temp, fingerprinter: counting);
+        Assert.Equal((probes, 2), (counting.Probes, counting.WholeFiles));
+        Assert.Single(result.Groups);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_hard_disk_reads_one_file_after_the_other(bool hardDisk)
+    {
+        using var temp = new TempFolder();
+        for (var i = 0; i < 64; i++) temp.AddFile($"{i % 4}/{i}", Contents(5 * 1024 * 1024 / 16, i % 8));
+
+        var counting = new CountingFingerprinter(new FileFingerprinter(new SystemFileIdentityReader())) { Delay = TimeSpan.FromMilliseconds(2) };
+        var result = await FindAsync(temp, fingerprinter: counting, hardDisk: hardDisk);
+        Assert.Equal((8, 64), (result.Groups.Count, result.FileCount));
+        if (hardDisk) Assert.Equal(1, counting.MostAtTheSameTime);
+        else Assert.InRange(counting.MostAtTheSameTime, 2, 8);
     }
 
     [Fact]
@@ -129,7 +186,7 @@ public sealed class DuplicateFinderTests
         using var source = new CancellationTokenSource();
         var cancelling = new CountingFingerprinter(new FileFingerprinter(new SystemFileIdentityReader())) { BeforeWholeFile = source.Cancel };
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            new DuplicateFinder(cancelling).FindAsync(TestTrees.Scan(temp.Root), 1, new DuplicateProgress(), source.Token));
+            new DuplicateFinder(cancelling, new FakeDrive(false)).FindAsync(TestTrees.Scan(temp.Root), 1, new DuplicateProgress(), source.Token));
     }
 
     private static void CreateHardLink(string link, string file)
@@ -141,27 +198,64 @@ public sealed class DuplicateFinderTests
         Assert.True(File.Exists(link));
     }
 
+    private sealed class FakeDrive(bool hardDisk) : IDriveTraits
+    {
+        public bool HasSeekPenalty(string path) => hardDisk;
+    }
+
     private sealed class CountingFingerprinter(IFileFingerprinter inner) : IFileFingerprinter
     {
         private int _samples;
+        private int _probes;
         private int _wholeFiles;
+        private int _reading;
+        private int _mostAtTheSameTime;
 
         public int Samples => _samples;
+        public int Probes => _probes;
         public int WholeFiles => _wholeFiles;
+        public int MostAtTheSameTime => _mostAtTheSameTime;
         public Action? BeforeWholeFile { get; init; }
+
+        /// <summary>How long every file takes at least, so that several threads get their turn.</summary>
+        public TimeSpan Delay { get; init; }
+
         public long SampleLength => inner.SampleLength;
+        public long ProbedFrom => inner.ProbedFrom;
 
         public FileSample? ReadSample(string path, long expectedSize)
         {
             Interlocked.Increment(ref _samples);
-            return inner.ReadSample(path, expectedSize);
+            return Count(() => inner.ReadSample(path, expectedSize));
+        }
+
+        public UInt128? ReadProbes(string path, long expectedSize)
+        {
+            Interlocked.Increment(ref _probes);
+            return Count(() => inner.ReadProbes(path, expectedSize));
         }
 
         public UInt128? ReadAll(string path, long expectedSize, Action<long> bytesRead, CancellationToken cancellationToken)
         {
             Interlocked.Increment(ref _wholeFiles);
             BeforeWholeFile?.Invoke();
-            return inner.ReadAll(path, expectedSize, bytesRead, cancellationToken);
+            return Count(() => inner.ReadAll(path, expectedSize, bytesRead, cancellationToken));
+        }
+
+        private T Count<T>(Func<T> read)
+        {
+            var reading = Interlocked.Increment(ref _reading);
+            int most;
+            while (reading > (most = _mostAtTheSameTime) && Interlocked.CompareExchange(ref _mostAtTheSameTime, reading, most) != most) { }
+            try
+            {
+                if (Delay > TimeSpan.Zero) Thread.Sleep(Delay);
+                return read();
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _reading);
+            }
         }
     }
 }

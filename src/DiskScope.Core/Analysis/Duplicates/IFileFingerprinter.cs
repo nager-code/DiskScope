@@ -12,6 +12,16 @@ public interface IFileFingerprinter
     /// </summary>
     FileSample? ReadSample(string path, long expectedSize);
 
+    /// <summary>Files from this size on are worth a look at <see cref="ReadProbes"/> before they are read as a whole.</summary>
+    long ProbedFrom { get; }
+
+    /// <summary>
+    /// Reads a few small parts spread over a file. Large files of the same size that start and end the same, as
+    /// images of disks and other files with a fixed layout do, mostly differ somewhere in between.
+    /// Null when the file cannot be read or no longer has the size it had.
+    /// </summary>
+    UInt128? ReadProbes(string path, long expectedSize);
+
     /// <summary>Reads a whole file. Null when it cannot be read or no longer has the size it had.</summary>
     /// <param name="bytesRead">Called with the number of bytes after each piece.</param>
     UInt128? ReadAll(string path, long expectedSize, Action<long> bytesRead, CancellationToken cancellationToken);

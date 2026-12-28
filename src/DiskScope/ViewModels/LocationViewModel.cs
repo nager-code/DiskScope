@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using DiskScope.Core;
 using DiskScope.Core.Model;
+using DiskScope.Core.Platform;
 using DiskScope.Core.Scanning;
 using DiskScope.Services;
 
@@ -12,7 +13,7 @@ public sealed partial class LocationViewModel : ObservableObject, IDisposable
 {
     private const double LowSpaceShare = 0.9;
 
-    private readonly LocationInfo _location;
+    private LocationInfo _location;
     private readonly IScanService _scans;
     private readonly IElevationService _elevation;
     private readonly Func<ScanResult, ResultsViewModel> _createResults;
@@ -57,6 +58,17 @@ public sealed partial class LocationViewModel : ObservableObject, IDisposable
 
     public bool IsLowOnSpace => UsedShare >= LowSpaceShare;
 
+    /// <summary>Takes over what a drive says about itself now: its free space changes, and so can its name.</summary>
+    public void Update(DriveSummary drive)
+    {
+        if (_location.Drive == drive) return;
+        _location = _location with { Drive = drive };
+        OnPropertyChanged(nameof(Name));
+        OnPropertyChanged(nameof(DetailText));
+        OnPropertyChanged(nameof(UsedShare));
+        OnPropertyChanged(nameof(IsLowOnSpace));
+    }
+
     // ------------------------------------------------------------- The scan
 
     [ObservableProperty]
@@ -77,6 +89,11 @@ public sealed partial class LocationViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasUnreadable))]
     public partial string UnreadableText { get; private set; } = string.Empty;
+
+    /// <summary>Why the scan took the slow way although the fast one was tried; empty when it did not.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasFallback))]
+    public partial string FallbackText { get; private set; } = string.Empty;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CardLine))]
@@ -103,6 +120,8 @@ public sealed partial class LocationViewModel : ObservableObject, IDisposable
 
     public bool HasUnreadable => UnreadableText.Length > 0;
 
+    public bool HasFallback => FallbackText.Length > 0;
+
     public string CardLine => IsScanning ? $"Scanning … {ProgressFiles}"
         : HasError ? "Scan failed"
         : _cardSummary ?? "Not scanned yet";
@@ -127,6 +146,11 @@ public sealed partial class LocationViewModel : ObservableObject, IDisposable
         catch (ScanFailedException ex)
         {
             ErrorText = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            // Whatever it was: the window stays, and says so
+            ErrorText = $"The scan failed: {ex.Message}";
         }
         finally
         {
@@ -159,7 +183,9 @@ public sealed partial class LocationViewModel : ObservableObject, IDisposable
         ref readonly var root = ref result.Tree.Folders[FileSystemTree.Root];
         _cardSummary = $"{Texts.Files(root.TotalFiles)} · {SizeText.Format(root.TotalSize)}";
         var method = result.Method == ScanMethod.MasterFileTable ? " from the NTFS file table" : string.Empty;
-        SummaryText = $"{Texts.Files(root.TotalFiles)} in {Texts.Folders(root.TotalFolders)} · {SizeText.Format(root.TotalSize)}"
+        // Otherwise it is the size of the contents, which the drive may store in less space
+        var onDrive = result.Tree.KnowsSizeOnDrive ? " on the drive" : string.Empty;
+        SummaryText = $"{Texts.Files(root.TotalFiles)} in {Texts.Folders(root.TotalFolders)} · {SizeText.Format(root.TotalSize)}{onDrive}"
                       + $" · scanned in {Texts.Duration(result.Duration)}{method}";
         UnreadableText = result.Unreadable switch
         {
@@ -167,5 +193,8 @@ public sealed partial class LocationViewModel : ObservableObject, IDisposable
             _ when result.Method == ScanMethod.MasterFileTable => $"{Texts.Count(result.Unreadable, "entry", "entries")} could not be read",
             _ => $"{Texts.Folders(result.Unreadable)} could not be read",
         };
+        FallbackText = result.FasterWayFailed is { } reason
+            ? $"{reason} The folders were read one after the other instead, which takes longer and leaves out those you have no access to."
+            : string.Empty;
     }
 }

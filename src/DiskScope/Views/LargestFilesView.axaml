@@ -19,12 +19,15 @@
     </Grid>
 
     <Border DockPanel.Dock="Top" Classes="columns" BorderThickness="0,1">
-      <Grid ColumnDefinitions="*,*,88,Auto,136,32">
+      <Grid ColumnDefinitions="*,*,88,Auto,Auto,136,32">
         <TextBlock Classes="heading" Text="File" />
         <TextBlock Grid.Column="1" Classes="heading" Margin="16,0,0,0" Text="Folder" />
-        <TextBlock Grid.Column="2" Classes="heading" HorizontalAlignment="Right" Text="Size" />
-        <Border Grid.Column="3" Width="110" Classes="medium" />
-        <TextBlock Grid.Column="4" Classes="heading" HorizontalAlignment="Right" Text="Modified" />
+        <TextBlock Grid.Column="2" Classes="heading" HorizontalAlignment="Right" Text="Size" ToolTip.Tip="Size of the contents" />
+        <!-- Only where the scan knows it; the list is ordered by it then -->
+        <TextBlock Grid.Column="3" Width="88" Classes="heading" TextAlignment="Right" Text="On drive" IsVisible="{Binding ShowsSizeOnDrive}"
+                   ToolTip.Tip="Space the file takes on the drive: less when it is compressed or has holes, nothing for a further name of a file that is counted already (hard link). The list is ordered by it." />
+        <Border Grid.Column="4" Width="110" Classes="medium" />
+        <TextBlock Grid.Column="5" Classes="heading" HorizontalAlignment="Right" Text="Modified" />
       </Grid>
     </Border>
 
@@ -39,16 +42,17 @@
         </ListBox.ContextMenu>
         <ListBox.ItemTemplate>
           <DataTemplate x:DataType="vm:FileRowViewModel">
-            <Grid ColumnDefinitions="*,*,88,Auto,136,32" Background="Transparent">
+            <Grid ColumnDefinitions="*,*,88,Auto,Auto,136,32" Background="Transparent">
               <Grid ColumnDefinitions="Auto,*">
                 <c:Icon Data="{StaticResource Icon.File}" Foreground="{DynamicResource Muted}" Margin="0,0,8,0" />
                 <TextBlock Grid.Column="1" Classes="cell" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" />
               </Grid>
               <TextBlock Grid.Column="1" Classes="cell muted" Margin="16,0,0,0" TextTrimming="PathSegmentEllipsis" Text="{Binding Folder}" ToolTip.Tip="{Binding Folder}" />
-              <TextBlock Grid.Column="2" Classes="cell right strong" Text="{Binding Size}" />
-              <c:ShareBar Grid.Column="3" Width="94" Margin="16,0,0,0" Classes="medium" Value="{Binding Share}" />
-              <TextBlock Grid.Column="4" Classes="cell right muted" Text="{Binding Modified}" />
-              <Button Grid.Column="5" Classes="icon row" HorizontalAlignment="Right" ToolTip.Tip="Show in file manager" AutomationProperties.Name="Show in file manager"
+              <TextBlock Grid.Column="2" Classes="cell right" Classes.strong="{Binding !ShowsSizeOnDrive}" Text="{Binding Size}" />
+              <TextBlock Grid.Column="3" Width="88" Classes="cell right strong" Text="{Binding SizeOnDrive}" IsVisible="{Binding ShowsSizeOnDrive}" />
+              <c:ShareBar Grid.Column="4" Width="94" Margin="16,0,0,0" Classes="medium" Value="{Binding Share}" />
+              <TextBlock Grid.Column="5" Classes="cell right muted" Text="{Binding Modified}" />
+              <Button Grid.Column="6" Classes="icon row" HorizontalAlignment="Right" ToolTip.Tip="Show in file manager" AutomationProperties.Name="Show in file manager"
                       Command="{Binding $parent[ListBox].((vm:LargestFilesViewModel)DataContext).ShowInFileManagerCommand}" CommandParameter="{Binding}">
                 <c:Icon Data="{StaticResource Icon.Open}" Size="14" />
               </Button>

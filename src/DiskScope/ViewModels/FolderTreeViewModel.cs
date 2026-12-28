@@ -45,6 +45,11 @@ public sealed partial class FolderTreeViewModel : ObservableObject
 
     public string ShareHeader => ShowsShareOfFiles ? "Share of files" : "Share of size";
 
+    /// <summary>What the sizes of the folders are: that depends on what the scan could find out.</summary>
+    public string SizeNote => _tree.KnowsSizeOnDrive
+        ? "Space that the folder and everything below it take on the drive. Compressed files and files with holes count with what they really take, and a file with several names (hard links) counts once."
+        : "Size of the contents of all files in the folder and in everything below it. They can take less space on the drive, and a file with several names (hard links) counts for each of them.";
+
     /// <summary>Raised when the largest files of a folder are asked for.</summary>
     public event Action<int>? LargestFilesRequested;
 
