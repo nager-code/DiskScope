@@ -30,11 +30,14 @@ for one folder after the other. It runs on Windows and Linux.
    right away: `DiskScope C:\Users`.
 2. **Files per folder** opens with a click on the arrow, a double click or the arrow keys. A click on a column header
    sorts, a second click reverses. The menu of a folder (right click) leads to its largest files.
+   Drag a column header to move the column, or the line between two headers to change a width. **Reset columns** in the
+   menu of the header (right click) brings back the usual order.
 3. **Duplicates** are searched when you ask for it, as this has to read files. The smallest size to look at can be
    chosen; the default is 1 MB.
 
-The added folders, the theme and the smallest size for duplicates are kept in `%APPDATA%\DiskScope\settings.json`
-(Linux: `~/.config/DiskScope/settings.json`). The results of a scan are kept in memory only.
+The added folders, the theme, the columns and the smallest size for duplicates are kept in
+`%APPDATA%\DiskScope\settings.json` (Linux: `~/.config/DiskScope/settings.json`). The results of a scan are kept in
+memory only.
 
 ## Speed
 
