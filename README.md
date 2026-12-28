@@ -54,7 +54,7 @@ with 4 cores:
 
 | | Files | File table | Folders |
 |---|---|---|---|
-| Windows, system drive with 120 to 300 MB/s, nothing in the file cache | 1,235,000 | 4 to 11 s | stopped after 120 s |
+| Windows, system drive with 120 to 300 MB/s, nothing in the file cache | 1,235,000 | 4 to 12 s | stopped after 120 s |
 | Linux, everything in the file cache | 200,000 | 0.06 s | |
 | Linux, everything in the file cache | 1,000,000 | | 0.8 to 0.9 s (`du`: 1.7 s) |
 
