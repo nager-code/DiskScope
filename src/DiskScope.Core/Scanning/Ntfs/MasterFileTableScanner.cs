@@ -84,7 +84,7 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
 
         private void ReadChunks(Worker worker)
         {
-            var data = AlignedBuffer.Allocate(_recordsPerChunk * table.RecordSize).Span;
+            var data = GC.AllocateUninitializedArray<byte>(_recordsPerChunk * table.RecordSize);
             var chunks = (table.RecordCount + _recordsPerChunk - 1) / _recordsPerChunk;
             while (Interlocked.Increment(ref _nextChunk) - 1 is var chunk && chunk < chunks)
             {
@@ -93,11 +93,11 @@ public sealed class MasterFileTableScanner(INtfsVolumes volumes) : IFileSystemSc
             }
         }
 
-        private void ReadChunk(long chunk, Span<byte> buffer, Worker worker)
+        private void ReadChunk(long chunk, byte[] buffer, Worker worker)
         {
             var first = chunk * _recordsPerChunk;
             var count = (int)Math.Min(_recordsPerChunk, table.RecordCount - first);
-            var data = buffer[..(count * table.RecordSize)];
+            var data = buffer.AsSpan(0, count * table.RecordSize);
             table.ReadRecords(first, data);
 
             worker.ResetCounts();

@@ -4,7 +4,12 @@ using DiskScope.Core.Scanning.Ntfs;
 
 namespace DiskScope.Core.Tests;
 
-/// <summary>Reads the Master File Table of a real drive. Runs on Windows as administrator, as in CI.</summary>
+/// <summary>
+/// Reads the Master File Table of a real drive. Runs on Windows as administrator, as in CI. The other tests wait, as
+/// they would use the same drive and make the time in the output meaningless.
+/// </summary>
+[Collection(nameof(WindowsVolumeTests))]
+[CollectionDefinition(nameof(WindowsVolumeTests), DisableParallelization = true)]
 public sealed class WindowsVolumeTests(ITestOutputHelper output)
 {
     [Fact]

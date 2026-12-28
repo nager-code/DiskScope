@@ -49,12 +49,14 @@ There are two ways to scan. DiskScope takes the first one that works:
 Windows only gives administrators access to the file table. Without these rights, DiskScope offers to restart as
 administrator; it also works without.
 
-Measured on a virtual machine with 4 cores, everything in the file cache of the system, so without the time of the drive:
+The time for the file table is the time the drive needs to deliver it, about 1 KB per file. Measured on virtual machines
+with 4 cores:
 
-| | Files | Time |
-|---|---|---|
-| File table | 200,000 | 0.06 s |
-| Folders | 1,000,000 | 0.8 to 0.9 s (`du`: 1.7 s) |
+| | Files | File table | Folders |
+|---|---|---|---|
+| Windows, system drive with about 145 MB/s, nothing in the file cache | 1,235,000 | 10 s | stopped after 120 s |
+| Linux, everything in the file cache | 200,000 | 0.06 s | |
+| Linux, everything in the file cache | 1,000,000 | | 0.8 to 0.9 s (`du`: 1.7 s) |
 
 A million files need about 70 MB of memory.
 
